@@ -653,8 +653,20 @@ export function decideAiCommandForUnit(
     }
   }
 
-  // ===== UNIFIED ALL-AI ROAD-CUTOFF BREAKOUT & >40% POWER-GAP RETREAT =====
+  // ===== TACTICAL DIRECTIVE PRIORITY TIERS =====
+  // Tier 1 (最優先級): [獵影/破陣/鐵壁/指定成員 進攻/駐守] (tacticalOrder.manualSpecific === true)
+  // Tier 2 (次優先級): [集中進攻/集中回防] & [以建築物總量最少/總血量最低路線進攻英靈殿]
+  // Both Tier 1 & Tier 2 members prioritize engaging Neutral/Hostile enemies inside the building rather than retreating!
   const tacticalOrder = ctx.unitTacticalOrders.get(unit.id)
+  const valhallaRushPlan = ctx.valhallaShortestRouteByClub[club.id] ?? null
+  const hasTier1Order = Boolean(tacticalOrder?.manualSpecific)
+  const followsValhallaRush = Boolean(
+    valhallaRushPlan && !hasTier1Order && unit.rankInClub % 4 !== 0,
+  )
+  const hasTier2Order = Boolean(
+    !hasTier1Order && (tacticalOrder?.concentrated || followsValhallaRush),
+  )
+  const hasPriorityTacticalDirective = hasTier1Order || hasTier2Order
   const isManuallyDefendingHere = Boolean(
     tacticalOrder &&
       tacticalOrder.kind === 'defense' &&
@@ -712,13 +724,17 @@ export function decideAiCommandForUnit(
     return null
   }
 
-  // (1) Power-Gap Retreat:
+  // (1) Power-Gap Retreat (skipped for Tier 1 / Tier 2 priority-ordered units so they fight Neutral/Hostile enemies!):
   // (1a) When attacking a non-owned building or Club Hall (!atOwnBuilding):
   //      If encountering a Neutral/Hostile AI with real-time power > 30% higher than ours,
   //      automatically retreat to an adjacent own building; if no road around to return, continue attacking!
   // (1b) When standing at an own building (atOwnBuilding):
   //      Keep >40% power-gap retreat toward own Club Spawn (or cut-off breakout).
-  if (!isManuallyDefendingHere && unit.currentBuildingId !== club.homeHallId) {
+  if (
+    !hasPriorityTacticalDirective &&
+    !isManuallyDefendingHere &&
+    unit.currentBuildingId !== club.homeHallId
+  ) {
     const presentHere = ctx.unitsByBuilding[currentB.id] ?? []
     const inboundHere = ctx.inboundUnitsByBuilding[currentB.id] ?? []
     let strongestPresentEnemyPower = 0
@@ -1127,7 +1143,7 @@ export function decideAiCommandForUnit(
       }
     }
 
-    if (enemyCount > 0) {
+    if (!hasPriorityTacticalDirective && enemyCount > 0) {
       const winChance = lookupPvpWinChance(myEffPower, strongestEnemyPower, ctx.rules.pvpWinRateTable)
       const clearlyOutmatched =
         friendlyPower < enemyPower * 0.78 ||
@@ -1158,6 +1174,7 @@ export function decideAiCommandForUnit(
 
   // 4. Low-stamina manual respawn refresh when safe in an owned rear building
   if (
+    !hasPriorityTacticalDirective &&
     atOwnBuilding &&
     unit.stamina <= 22 &&
     unit.freeRespawnsUsed < ctx.rules.freeRespawnLimit &&
@@ -1166,12 +1183,6 @@ export function decideAiCommandForUnit(
   ) {
     return { type: 'MANUAL_RESPAWN', unitId: unit.id }
   }
-
-  const valhallaRushPlan = ctx.valhallaShortestRouteByClub[club.id] ?? null
-  // Exactly 75% of AI units follow Valhalla route directives (manually assigned specific members are immune!)
-  const followsValhallaRush = Boolean(
-    valhallaRushPlan && !tacticalOrder?.manualSpecific && unit.rankInClub % 4 !== 0,
-  )
 
   // ===== HIGH-RANK ACE PRIORITY DEFENSE =====
   // When owned buildings are attacked or have hostile/neutral enemies inbound,

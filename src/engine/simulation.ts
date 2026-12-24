@@ -3008,11 +3008,27 @@ export class SimulationEngine {
       if (hasNonAlliedPair || hasTrappedAllyFallbackPvp) {
         // Immediate >30% power-gap retreat check for attacking AI units (!atOwnBuilding)
         // before PvP locks them in, so 10-slice AI timing never prevents the retreat rule!
+        // Tier 1 ([獵影/破陣/鐵壁/指定成員]) and Tier 2 ([集中進攻/回防] / 英靈殿路線) units
+        // do NOT retreat — they prioritize fighting Neutral/Hostile enemies inside the building!
+        const getOrderPriority = (u: UnitRuntimeState): 0 | 1 | 2 => {
+          const ord = this.unitTacticalOrders.get(u.id)
+          if (ord?.manualSpecific) return 2 // Tier 1 (最優先級)
+          if (
+            ord?.concentrated ||
+            (this.isValhallaShortestRouteActive(u.clubId) && u.rankInClub % 4 !== 0)
+          ) {
+            return 1 // Tier 2 (次優先級)
+          }
+          return 0
+        }
+
         if (this.aiEnabled && hasNonAlliedPair) {
           const adjNeighbors = this.graph.neighborsById[bId] ?? []
           for (const u of occupants) {
             if (u.id === this.controlledUnitId) continue
             if (u.status !== 'idle' && u.status !== 'sieging') continue
+            // Priority-ordered units fight Neutral/Hostile enemies instead of retreating
+            if (getOrderPriority(u) > 0) continue
             const uClub = this.clubs[u.clubId]
             if (!uClub || uClub.eliminated) continue
             // Only applies when attacking a non-owned building or Club Hall (!atOwnBuilding)
@@ -3067,6 +3083,10 @@ export class SimulationEngine {
 
         if (freeForPvp.length >= 2) {
           const shuffled = this.rng.shuffle(freeForPvp)
+          // Prioritize Tier 1 (2) -> Tier 2 (1) -> Normal (0) units into Neutral/Hostile PvP first!
+          if (hasNonAlliedPair) {
+            shuffled.sort((a, b) => getOrderPriority(b) - getOrderPriority(a))
+          }
           const used = new Set<string>()
           for (let i = 0; i < shuffled.length; i++) {
             const a = shuffled[i]

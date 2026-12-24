@@ -2356,6 +2356,71 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
     ).toBe(true)
     assertPinnedIntact()
   })
+
+  it('prioritizes PvP against Neutral/Hostile enemies for Tier 1 (最優先級) and Tier 2 (次優先級) tactical orders without retreating', () => {
+    const tiles = createDefaultMapTiles()
+    const clubs = generateClubsPreset('balanced', 707, 12)
+    const rules = createDefaultRules()
+    const focusId = clubs[0].id
+    const hostileId = clubs[1].id
+    const diplomacy = {
+      focusClubId: focusId,
+      relations: { [hostileId]: 'hostile' as const },
+    }
+
+    const engine = new SimulationEngine(clubs, tiles, rules, { aiEnabled: true, diplomacy })
+    const fHall = engine.clubs[focusId].homeHallId
+    const targetB = engine.graph.neighborsById[fHall].find(
+      (id) => engine.buildings[id].type !== 'club_hall',
+    )!
+    engine.buildings[targetB].ownerClubId = hostileId
+    engine.clubs[hostileId].ownedBuildingIds.add(targetB)
+
+    const fUnits = Object.values(engine.units).filter((u) => u.clubId === focusId)
+    const tier1Unit = fUnits[0] // Hunter #1 -> Tier 1 ([獵影進攻])
+    const tier2Unit = fUnits[5] // Normal -> Tier 2 ([集中進攻])
+    const normalUnit = fUnits[6] // Normal -> no directive
+
+    // Assign Tier 1 & Tier 2 orders on targetB
+    engine.unitTacticalOrders.set(tier1Unit.id, {
+      kind: 'attack',
+      targetBuildingId: targetB,
+      roleBucket: 'hunter',
+      concentrated: false,
+      manualSpecific: true,
+    })
+    engine.unitTacticalOrders.set(tier2Unit.id, {
+      kind: 'attack',
+      targetBuildingId: targetB,
+      roleBucket: 'member',
+      concentrated: true,
+    })
+
+    // Place all 3 Focus units + 1 much stronger (>30%) Hostile unit in targetB
+    for (const u of [tier1Unit, tier2Unit, normalUnit]) {
+      u.currentBuildingId = targetB
+      u.lastOwnedBuildingId = fHall
+      u.basePower = 10000
+      u.stamina = 100
+      u.status = 'idle'
+    }
+    const strongEnemy = Object.values(engine.units).find((u) => u.clubId === hostileId)!
+    strongEnemy.currentBuildingId = targetB
+    strongEnemy.basePower = 15000 // +50% > 30% stronger!
+    strongEnemy.stamina = 100
+    strongEnemy.status = 'idle'
+
+    // Step 1 tick:
+    // - normalUnit retreats to fHall (>30% stronger enemy)
+    // - tier1Unit & tier2Unit do NOT retreat
+    // - tier1Unit (最優先級) engages strongEnemy in PvP FIRST!
+    engine.stepOneTick()
+    expect(normalUnit.status).toBe('moving')
+    expect(normalUnit.targetBuildingId).toBe(fHall)
+    expect(tier1Unit.status).toBe('in_pvp')
+    expect(tier2Unit.status).not.toBe('moving')
+    expect(tier2Unit.currentBuildingId).toBe(targetB)
+  })
 })
 
 
