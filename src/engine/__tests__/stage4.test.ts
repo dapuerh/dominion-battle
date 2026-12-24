@@ -1578,7 +1578,8 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
       engine1.buildings[focusBuildingNextToA1].maxHp,
     )
 
-    // --- Scenario 2: Ally AI inside Focus/Ally building with road cut off -> uses [重生] (MANUAL_RESPAWN) ---
+    // --- Scenario 2: Ally AI inside Focus/Ally building with no road to own buildings:
+    //     stamina < 40 & revives left -> [重生]; stamina >= 40 -> ignores rules & sieges toward spawn ---
     const engine2 = new SimulationEngine(clubs, tiles, rules, { aiEnabled: false, diplomacy })
     const a1Hall2 = engine2.clubs[ally1Id].homeHallId
     const farFocusBuilding = engine2.buildingOrder.find((bId) => {
@@ -1594,14 +1595,29 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
     )!
     strandedUnit.currentBuildingId = farFocusBuilding
     strandedUnit.status = 'idle'
-    strandedUnit.stamina = 50 // < 65 stamina with free respawns left -> minority [重生] case!
+    strandedUnit.stamina = 35 // < 40 stamina with free respawns left -> uses [重生]!
     strandedUnit.serums = 0
     strandedUnit.freeRespawnsUsed = 0
 
+    // Second Ally unit in same cut-off Ally building with stamina 55 (>= 40) -> ignores rules & sieges!
+    const highStamStranded = Object.values(engine2.units).find(
+      (u) => u.clubId === ally1Id && u.rankInClub >= 8 && u.id !== strandedUnit.id,
+    )!
+    highStamStranded.currentBuildingId = farFocusBuilding
+    highStamStranded.status = 'idle'
+    highStamStranded.stamina = 55
+    highStamStranded.serums = 0
+    highStamStranded.freeRespawnsUsed = 0
+
     engine2.aiEnabled = true
-    engine2.stepTicks(12)
+    engine2.stepTicks(15)
     expect(strandedUnit.status).toBe('dead')
     expect(strandedUnit.respawnRemainingSeconds).toBeGreaterThan(0)
+    // High-stamina (>=40) stranded Ally ignores non-aggression and damages the Ally building toward spawn!
+    expect(highStamStranded.status).not.toBe('dead')
+    expect(engine2.buildings[farFocusBuilding].hp).toBeLessThan(
+      engine2.buildings[farFocusBuilding].maxHp,
+    )
     // Advance through 45s free respawn countdown -> revives cleanly at Ally1's Club Hall!
     engine2.aiEnabled = false
     engine2.stepTicks(230)
@@ -1950,6 +1966,16 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
     const defSummary = engine.getBuildingTacticalOrderSummary(myClubId, myHallId, 'defense')
     expect(defSummary.memberAssigned).toBe(1)
     expect(defSummary.memberCap).toBe(35)
+
+    // Building queue entries expose manualOrderKind ('attack' -> 指定進攻中, 'defense' -> 指定駐守中)
+    const atkQueues = engine.getBuildingQueues(adjUnclaimedId!, myClubId)
+    expect(
+      atkQueues.attackQueue.find((e) => e.unitId === topHunter.unitId)?.manualOrderKind,
+    ).toBe('attack')
+    const defQueues = engine.getBuildingQueues(myHallId, myClubId)
+    expect(
+      defQueues.defenseQueue.find((e) => e.unitId === sixthMember.unitId)?.manualOrderKind,
+    ).toBe('defense')
 
     // Clearing individual unit order works cleanly
     const clearRes = engine.dispatchCommand({

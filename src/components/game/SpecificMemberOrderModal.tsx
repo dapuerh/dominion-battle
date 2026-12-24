@@ -174,7 +174,7 @@ export function SpecificMemberOrderModal({
                         </strong>
                       </span>
                       <span className="text-[#9fa5ac]">
-                        {t('實際戰力')}:{' '}
+                        {t('實時戰力')}:{' '}
                         <strong className="font-num text-[#e6e3db]">
                           {formatNumber(member.effectivePower)}
                         </strong>

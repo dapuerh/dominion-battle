@@ -99,39 +99,63 @@ function QueueMemberRow({ entry }: { entry: BuildingQueueEntry }) {
           : t('中立')
 
   const statusText =
-    entry.status === 'moving'
-      ? t('移動中')
-      : entry.status === 'in_pvp'
-        ? t('PvP中')
-        : entry.status === 'sieging'
-          ? t('攻城中')
-          : t('駐守中')
+    entry.manualOrderKind === 'attack'
+      ? t('指定進攻中')
+      : entry.manualOrderKind === 'defense'
+        ? t('指定駐守中')
+        : entry.status === 'moving'
+          ? t('移動中')
+          : entry.status === 'in_pvp'
+            ? t('PvP中')
+            : entry.status === 'sieging'
+              ? t('攻城中')
+              : t('駐守中')
+
+  const statusColorClass =
+    entry.manualOrderKind === 'attack'
+      ? 'text-[#ff9385] font-semibold'
+      : entry.manualOrderKind === 'defense'
+        ? 'text-[#7ae09c] font-semibold'
+        : 'text-[#c6cdd4]'
 
   const roleText = entry.role !== 'normal' ? t(ROLE_META[entry.role].label) : ''
 
   return (
-    <div className="border-b border-white/8 px-3 py-2.5 text-xs hover:bg-white/[0.03] transition-colors">
-      <div className="flex items-start justify-between gap-2">
-        {/* Left: Player Name + Role + Power + [Club Name] + Stamina Bar */}
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="truncate font-bold text-[#f2efe8]">{t(entry.name)}</span>
-              {roleText && (
-                <span className="shrink-0 font-semibold text-[#e66c4c]">{roleText}</span>
-              )}
-            </div>
-            <span className="shrink-0 font-num font-bold text-[#ece8df]">
-              {formatNumber(entry.effectivePower)}
-            </span>
-          </div>
+    <div
+      data-queue-member={entry.unitId}
+      className="border-b border-white/8 px-3 py-2.5 text-xs hover:bg-white/[0.03] transition-colors"
+    >
+      <div className="flex items-stretch justify-between gap-2.5">
+        {/* Left + Power (基礎戰力 / 實時戰力) + Stamina Bar */}
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="truncate font-bold text-[#f2efe8]">{t(entry.name)}</span>
+                {roleText && (
+                  <span className="shrink-0 font-semibold text-[#e66c4c]">{roleText}</span>
+                )}
+              </div>
 
-          <div className="flex items-center gap-1.5 text-[11px] text-[#9fa5ac]">
-            <span
-              className="h-2.5 w-2.5 rounded-xs shrink-0"
-              style={{ backgroundColor: entry.clubColor }}
-            />
-            <span className="truncate">[{t(entry.clubName)}]</span>
+              <div className="flex items-center gap-1.5 text-[11px] text-[#9fa5ac]">
+                <span
+                  className="h-2.5 w-2.5 rounded-xs shrink-0"
+                  style={{ backgroundColor: entry.clubColor }}
+                />
+                <span className="truncate">[{t(entry.clubName)}]</span>
+              </div>
+            </div>
+
+            <div className="shrink-0 grid grid-cols-[auto_auto] items-center gap-x-2.5 gap-y-0.5 text-right leading-tight">
+              <span className="text-[10.5px] text-[#9fa5ac]">{t('基礎戰力')}</span>
+              <span className="font-num text-xs font-bold text-[#ece8df]">
+                {formatNumber(entry.basePower)}
+              </span>
+              <span className="text-[10.5px] text-[#9fa5ac]">{t('實時戰力')}</span>
+              <span className="font-num text-xs font-bold text-[#ece8df]">
+                {formatNumber(entry.effectivePower)}
+              </span>
+            </div>
           </div>
 
           {/* Inline Emerald Stamina Bar matching reference mockup */}
@@ -146,8 +170,8 @@ function QueueMemberRow({ entry }: { entry: BuildingQueueEntry }) {
           </div>
         </div>
 
-        {/* Right: Same Club / Ally / Hostile + Moving/Sieging/Defending + MM:SS */}
-        <div className="flex w-16 shrink-0 flex-col items-end justify-between text-right text-[11px] leading-tight">
+        {/* Right: Same Club / Ally / Hostile + Status + MM:SS */}
+        <div className="flex w-[4.75rem] shrink-0 flex-col items-end justify-between text-right text-[11px] leading-tight">
           <span
             className={`font-medium ${
               entry.relationToFocus === 'same_club'
@@ -161,7 +185,9 @@ function QueueMemberRow({ entry }: { entry: BuildingQueueEntry }) {
           >
             {relLabel}
           </span>
-          <span className="text-[#c6cdd4]">{statusText}</span>
+          <span data-queue-member-status={entry.unitId} className={statusColorClass}>
+            {statusText}
+          </span>
           <span className="font-num text-[#e6e3db] font-semibold mt-0.5">
             {formatMmSs(entry.remainingSeconds)}
           </span>
@@ -238,7 +264,7 @@ export function BuildingTacticalPanel({
   return (
     <div
       id="building-tactical-panel"
-      className="flex h-full w-full flex-col overflow-hidden bg-[#14191d]/96 text-[#ece8df] shadow-2xl backdrop-blur-md"
+      className="flex h-full w-full flex-col overflow-y-auto bg-[#14191d]/96 text-[#ece8df] shadow-2xl backdrop-blur-md"
     >
       {/* 1. Top Personal Status Header (積分 / 連勝 / 精力條 / 剩餘復活次數 / 戰力) */}
       {focusUnit && focusClub && (
@@ -750,7 +776,7 @@ export function BuildingTacticalPanel({
       </div>
 
       {/* 4. Scrollable Queue Member List */}
-      <div className="flex-1 min-h-0 overflow-y-auto bg-[#12171b]">
+      <div className="flex-1 min-h-[200px] overflow-y-auto bg-[#12171b]">
         {currentList.length === 0 ? (
           <div className="flex h-32 items-center justify-center gap-2.5 text-sm font-medium tracking-wider text-[#8c949c]">
             <span className="text-[9px] text-[#666e76]">◆</span>

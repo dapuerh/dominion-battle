@@ -102,6 +102,7 @@ export interface BuildingQueueEntry {
   status: UnitStatus
   remainingSeconds: number
   relationToFocus: 'same_club' | 'ally' | 'neutral' | 'hostile'
+  manualOrderKind?: TacticalOrderKind | null
 }
 
 export interface BuildingQueuesSnapshot {
@@ -1518,18 +1519,44 @@ export class SimulationEngine {
       return true
     }
 
-    // Minority case: low stamina (<65) with serum or free respawns remaining -> prefer [重生] instead of starting breakout siege!
+    const currentB = this.buildings[unit.currentBuildingId]
+    const isAtOtherAlliedBuilding = Boolean(
+      currentB &&
+        currentB.ownerClubId &&
+        currentB.ownerClubId !== club.id &&
+        areClubsAllied(club.id, currentB.ownerClubId, this.diplomacy) &&
+        !this.isYieldedToClub(currentB.id, club.id),
+    )
+
+    // If standing in another Ally's building that borders one of our own buildings (not actively breaking out),
+    // default to retreating to our adjacent own building rather than sieging the Ally building.
+    if (isAtOtherAlliedBuilding) {
+      const hasAdjacentOwnBuilding = (this.graph.neighborsById[unit.currentBuildingId] ?? []).some(
+        (nbId) => club.ownedBuildingIds.has(nbId) && !this.isYieldedFromClub(nbId, club.id),
+      )
+      if (hasAdjacentOwnBuilding) {
+        unit.inHomeBreakout = false
+        return false
+      }
+    }
+
+    // Minority case: low stamina with serum or free respawns remaining -> prefer [重生] instead of breakout siege!
+    // When stranded in another Ally's building with no road to own buildings: threshold is stamina < 40;
+    // for general cut-off AI elsewhere: threshold is stamina < 65.
     const canRespawn =
       unit.serums > 0 || unit.freeRespawnsUsed < this.rules.freeRespawnLimit
-    if (unit.stamina < 65 && canRespawn) {
+    const lowStaminaRespawnThreshold = isAtOtherAlliedBuilding ? 40 : 65
+    if (unit.stamina < lowStaminaRespawnThreshold && canRespawn) {
       return false
     }
 
-    const isCutOff = club.ownedBuildingIds.has(unit.currentBuildingId)
-      ? !connectedFromSpawn.has(unit.currentBuildingId)
-      : !(this.graph.neighborsById[unit.currentBuildingId] ?? []).some((nbId) =>
-          connectedFromSpawn.has(nbId),
-        )
+    const isCutOff = isAtOtherAlliedBuilding
+      ? true
+      : club.ownedBuildingIds.has(unit.currentBuildingId)
+        ? !connectedFromSpawn.has(unit.currentBuildingId)
+        : !(this.graph.neighborsById[unit.currentBuildingId] ?? []).some((nbId) =>
+            connectedFromSpawn.has(nbId),
+          )
     if (isCutOff) {
       unit.inHomeBreakout = true
       return true
@@ -3146,6 +3173,7 @@ export class SimulationEngine {
               ? u.siegeTimer
               : 0
 
+      const unitOrder = this.unitTacticalOrders.get(u.id)
       const entry: BuildingQueueEntry = {
         unitId: u.id,
         name: u.name,
@@ -3162,6 +3190,7 @@ export class SimulationEngine {
         status: u.status,
         remainingSeconds,
         relationToFocus,
+        manualOrderKind: unitOrder ? unitOrder.kind : null,
       }
 
       if (u.status === 'in_pvp') {

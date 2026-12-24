@@ -663,10 +663,12 @@ export function decideAiCommandForUnit(
     }
   }
 
-  // (2) Ally AI standing inside Focus Club (本社團) or another Ally's building (NOT yielded to us):
-  //     - If connected to own spawn (not in breakout) -> retreat back to own occupied building.
-  //     - If cut off -> minority stamina < 65 respawn if revives remain, else break out toward own Club Spawn (never PvP Allies).
-  if (isAllyClub && unit.currentBuildingId !== club.homeHallId) {
+  // (2) Ally / Focus AI standing inside another Allied club's building (NOT yielded to us):
+  //     - If adjacent to any of our own occupied buildings -> ALWAYS retreat back to our own building.
+  //     - If NO road around this Allied building leads to our own buildings:
+  //       - If stamina < 40 AND has revives/serums remaining -> use [重生] (MANUAL_RESPAWN).
+  //       - Otherwise -> ignore non-aggression rules and capture Ally/Neutral/Hostile buildings toward own Club Spawn!
+  if (unit.currentBuildingId !== club.homeHallId) {
     const currentYield = ctx.yieldedBuildings.get(currentB.id)
     const isCurrentYieldedToMe = Boolean(
       currentYield &&
@@ -682,7 +684,8 @@ export function decideAiCommandForUnit(
     )
 
     if (isAtOtherAlliedBuilding) {
-      if (!inActiveBreakout) {
+      // Priority 1: If not already in latched home-reconnection breakout, retreat to an adjacent own occupied building
+      if (!unit.inHomeBreakout) {
         const ownRetreatId = findConnectedOwnRetreatTarget(
           unit,
           club,
@@ -696,10 +699,29 @@ export function decideAiCommandForUnit(
             targetBuildingId: ownRetreatId,
           }
         }
+        const hallDistMap = ctx.clubHallDistById[club.id] ?? {}
+        const directOwnNeighbors = (ctx.graph.neighborsById[currentB.id] ?? [])
+          .filter(
+            (nbId) =>
+              club.ownedBuildingIds.has(nbId) &&
+              ctx.yieldedBuildings.get(nbId)?.fromClubId !== club.id,
+          )
+          .sort((a, b) => (hallDistMap[a] ?? 99) - (hallDistMap[b] ?? 99))
+        if (directOwnNeighbors.length > 0) {
+          return {
+            type: 'MOVE_UNIT',
+            unitId: unit.id,
+            targetBuildingId: directOwnNeighbors[0],
+          }
+        }
       }
-      if (shouldUseLowStaminaRespawn) {
+
+      // Priority 2: No road around this Ally building to our own buildings -> stamina < 40 & revives left => [重生]
+      if (unit.stamina < 40 && canRespawn && unit.status === 'idle') {
         return { type: 'MANUAL_RESPAWN', unitId: unit.id }
       }
+
+      // Priority 3: Ignore rules and capture Ally / Neutral / Hostile buildings toward own Club Spawn!
       const breakoutStep = findBestBreakoutMoveTowardHomeHall(
         unit,
         club,
