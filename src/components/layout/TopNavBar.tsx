@@ -95,7 +95,7 @@ export function TopNavBar({
         </button>
         <div>
           <h1 className="text-base font-bold tracking-tight text-[var(--text-primary)] leading-tight">
-            {t('六角格領地爭奪戰')}
+            {t('權柄之戰 模擬器')}
           </h1>
           <p className="text-xs text-[var(--text-muted)]">
             {t('20 社團・800 人即時戰局模擬與後台系統')}

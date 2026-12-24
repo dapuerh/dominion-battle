@@ -43,7 +43,7 @@ export default function App() {
   })
 
   useEffect(() => {
-    document.title = t('領地爭奪戰 | 六角格 20 社團戰局模擬與後台系統')
+    document.title = t('權柄之戰 模擬器')
   }, [t])
 
   const notify = useCallback((msg: string, tone: 'ok' | 'error' = 'ok') => {

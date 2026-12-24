@@ -45,7 +45,7 @@ export function HomeScreen({ onOpenJsonPresets, onImportCsv }: HomeScreenProps) 
         <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
           <Hexagon className="h-4 w-4 text-[var(--accent-gold)]" />
           <span className="font-semibold tracking-wide text-[var(--text-primary)]">
-            {t('六角格領地爭奪戰')}
+            {t('權柄之戰 模擬器')}
           </span>
         </div>
 
@@ -86,7 +86,7 @@ export function HomeScreen({ onOpenJsonPresets, onImportCsv }: HomeScreenProps) 
           </div>
 
           <h1 className="text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-            {t('六角格領地爭奪戰')}
+            {t('權柄之戰 模擬器')}
           </h1>
           <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
             {t('20 組社團・最高 800 人即時領地攻防與外交結盟模擬系統')}

@@ -94,7 +94,7 @@ export function SettlementModal({
                 id="settlement-modal-title"
                 className="text-base font-bold text-[var(--text-primary)]"
               >
-                {t('領地爭奪戰・戰局結算與平衡分析')}
+                {t('權柄之戰 模擬器・戰局結算與平衡分析')}
               </h2>
               <p className="text-xs text-[var(--text-secondary)]">
                 {champion ? (
