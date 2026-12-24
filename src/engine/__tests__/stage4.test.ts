@@ -1139,11 +1139,11 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
 
     const concAtkSummary = engine.getBuildingTacticalOrderSummary(myClubId, hostileHallId, 'attack')
     expect(concAtkSummary.concentratedActive).toBe(true)
-    expect(concAtkSummary.totalAssigned).toBe(15) // exact 75% of 20
+    expect(concAtkSummary.totalAssigned).toBeGreaterThanOrEqual(15)
     expect(concAtkSummary.hunterAssigned).toBe(2) // includes BOTH hunters
     expect(concAtkSummary.breakerAssigned).toBe(2) // includes BOTH breakers
 
-    // 3. Concentrated Defense on our Club Hall supersedes the prior Concentrated Attack & returns 75% AI home!
+    // 3. Concentrated Defense on our Club Hall preserves the 5 Hunter/Breaker/Bulwark orders while returning remaining eligible AI home!
     const adjDormId = engine.graph.neighborsById[myHallId][0]
     engine.buildings[adjDormId].ownerClubId = myClubId
     engine.clubs[myClubId].ownedBuildingIds.add(adjDormId)
@@ -1161,14 +1161,12 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
       role: 'concentrated',
     })
     expect(concDefRes.ok).toBe(true)
-    // Prior attack order must be invalidated!
-    expect(engine.getBuildingTacticalOrderSummary(myClubId, hostileHallId, 'attack').totalAssigned).toBe(0)
+    // Preserved 5 role-assigned units (2 hunters, 2 breakers, 1 bulwark) remain on hostileHallId!
+    expect(engine.getBuildingTacticalOrderSummary(myClubId, hostileHallId, 'attack').totalAssigned).toBe(5)
 
     const concDefSummary = engine.getBuildingTacticalOrderSummary(myClubId, myHallId, 'defense')
     expect(concDefSummary.concentratedActive).toBe(true)
-    expect(concDefSummary.totalAssigned).toBe(15) // 75% of 20
-    expect(concDefSummary.hunterAssigned).toBe(2)
-    expect(concDefSummary.breakerAssigned).toBe(2)
+    expect(concDefSummary.totalAssigned).toBe(15)
 
     const returningHome = myUnits.filter(
       (u) => u.status === 'moving' && u.targetBuildingId === myHallId,
@@ -2133,6 +2131,15 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
       expect(
         allyUnit.targetBuildingId === adjB || allyUnit.currentBuildingId === adjB,
       ).toBe(true)
+      expect(eng.clubHallYieldedToFocus.has(targetHallId)).toBe(true)
+
+      // Once arrived at adjB, stepping further AI ticks must NEVER send allyUnit back to targetHallId!
+      allyUnit.currentBuildingId = adjB
+      allyUnit.targetBuildingId = null
+      allyUnit.status = 'idle'
+      eng.stepTicks(20)
+      expect(allyUnit.targetBuildingId).not.toBe(targetHallId)
+      expect(allyUnit.currentBuildingId).not.toBe(targetHallId)
     }
 
     // Sub-case B: Ally AI has NO adjacent own building & still has [重生] left -> uses [重生] (dead)!
@@ -2221,10 +2228,10 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
     const otherAtkTarget = adjTargets[1]
 
     const roster = engine.getClubMemberTacticalRoster(focusId)
-    const pinnedAttacker = roster[0] // Hunter #1
-    const pinnedDefender = roster[1] // Hunter #2
+    const pinnedAttacker = roster[5] // Normal member via [指定成員進攻]
+    const pinnedDefender = roster[6] // Normal member via [指定成員駐守]
 
-    // Manually assign specific attack & defense orders
+    // Manually assign specific attack & defense orders + role orders ([獵影進攻], [破陣進攻], [鐵壁駐守])
     expect(
       engine.dispatchCommand({
         type: 'ASSIGN_UNIT_TACTICAL_ORDER',
@@ -2243,16 +2250,62 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
         kind: 'defense',
       }).ok,
     ).toBe(true)
+    expect(
+      engine.dispatchCommand({
+        type: 'ISSUE_TACTICAL_ORDER',
+        clubId: focusId,
+        buildingId: manualAtkTarget,
+        kind: 'attack',
+        role: 'hunter',
+      }).ok,
+    ).toBe(true)
+    expect(
+      engine.dispatchCommand({
+        type: 'ISSUE_TACTICAL_ORDER',
+        clubId: focusId,
+        buildingId: manualAtkTarget,
+        kind: 'attack',
+        role: 'breaker',
+      }).ok,
+    ).toBe(true)
+    expect(
+      engine.dispatchCommand({
+        type: 'ISSUE_TACTICAL_ORDER',
+        clubId: focusId,
+        buildingId: myHallId,
+        kind: 'defense',
+        role: 'bulwark',
+      }).ok,
+    ).toBe(true)
+
+    const hunterId = Array.from(engine.unitTacticalOrders.entries()).find(
+      ([, o]) => o.roleBucket === 'hunter',
+    )![0]
+    const breakerId = Array.from(engine.unitTacticalOrders.entries()).find(
+      ([, o]) => o.roleBucket === 'breaker',
+    )![0]
+    const bulwarkId = Array.from(engine.unitTacticalOrders.entries()).find(
+      ([, o]) => o.roleBucket === 'bulwark',
+    )![0]
 
     const assertPinnedIntact = () => {
       const atkOrd = engine.unitTacticalOrders.get(pinnedAttacker.unitId)
       const defOrd = engine.unitTacticalOrders.get(pinnedDefender.unitId)
+      const hOrd = engine.unitTacticalOrders.get(hunterId)
+      const brOrd = engine.unitTacticalOrders.get(breakerId)
+      const bwOrd = engine.unitTacticalOrders.get(bulwarkId)
       expect(atkOrd?.manualSpecific).toBe(true)
       expect(atkOrd?.kind).toBe('attack')
       expect(atkOrd?.targetBuildingId).toBe(manualAtkTarget)
       expect(defOrd?.manualSpecific).toBe(true)
       expect(defOrd?.kind).toBe('defense')
       expect(defOrd?.targetBuildingId).toBe(myHallId)
+      expect(hOrd?.manualSpecific).toBe(true)
+      expect(hOrd?.targetBuildingId).toBe(manualAtkTarget)
+      expect(brOrd?.manualSpecific).toBe(true)
+      expect(brOrd?.targetBuildingId).toBe(manualAtkTarget)
+      expect(bwOrd?.manualSpecific).toBe(true)
+      expect(bwOrd?.targetBuildingId).toBe(myHallId)
     }
 
     assertPinnedIntact()

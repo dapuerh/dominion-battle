@@ -97,6 +97,8 @@ export interface AiContext {
   unitTacticalOrders: ReadonlyMap<string, UnitTacticalOrder>
   /** Active concentrated attack/defense directive per club */
   concentratedOrderByClub?: ReadonlyMap<string, { kind: TacticalOrderKind; targetBuildingId: string }>
+  /** Enemy/neutral Club Halls yielded to Focus Club under [集中進攻]; Ally AI must never return to attack them */
+  clubHallYieldedToFocus?: ReadonlySet<string>
   /** Precomputed shortest building route plans keyed by `${clubId}:${targetBuildingId}` */
   tacticalRouteByKey: Record<
     string,
@@ -691,7 +693,10 @@ export function decideAiCommandForUnit(
   // - Retreat to an adjacent own building if a road exists.
   // - If no road around to return: use [重生] skill if free charges remain;
   //   if [重生] charges are exhausted, stay at that Club Hall (PvP pairs Neutral/Hostile first, else Allies).
-  if (isClubHallConcentratedAllyOutnumbered(unit, currentB, ctx)) {
+  if (
+    isClubHallConcentratedAllyOutnumbered(unit, currentB, ctx) ||
+    (isAllyClub && currentB.type === 'club_hall' && ctx.clubHallYieldedToFocus?.has(currentB.id))
+  ) {
     const adjOwnRetreatId = findAdjacentOwnRetreatTarget(unit, club, ctx, connectedFromSpawn)
     if (adjOwnRetreatId) {
       return {
@@ -1388,7 +1393,9 @@ export function decideAiCommandForUnit(
   let bestTargetId: string | null = null
   let bestScore = -Infinity
 
-  const candidates = Array.from(reachable)
+  const candidates = Array.from(reachable).filter(
+    (id) => !(isAllyClub && ctx.clubHallYieldedToFocus?.has(id)),
+  )
   // Always ensure Valhalla shortest-route frontier buildings AND buildings yielded to this club are included in samplePool!
   const yieldedToMeIds = candidates.filter((id) => {
     const yo = ctx.yieldedBuildings.get(id)

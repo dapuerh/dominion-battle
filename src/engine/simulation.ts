@@ -293,6 +293,8 @@ export class SimulationEngine {
     string,
     { kind: TacticalOrderKind; targetBuildingId: string }
   >()
+  /** Enemy/neutral Club Halls yielded by Allies to Focus Club under [集中進攻]; Allies never return to attack them */
+  readonly clubHallYieldedToFocus = new Set<string>()
   private focusHallAlertActive = false
   private lastFocusHallAlertLogAt = -999
 
@@ -2488,6 +2490,7 @@ export class SimulationEngine {
       targetBuildingId: buildingId,
       roleBucket: role,
       concentrated: false,
+      manualSpecific: role === 'hunter' || role === 'breaker' || role === 'bulwark',
     }
     this.unitTacticalOrders.set(chosen.id, order)
     this.tryImmediateDispatchForOrder(chosen, order, routePlan)
@@ -2765,6 +2768,34 @@ export class SimulationEngine {
       }
     }
 
+    // Latch Club Hall Ally yield if Focus Club [集中進攻] outnumbers & outpowers Allies at that Club Hall
+    const focusClubId = this.diplomacy?.focusClubId ?? null
+    const focusConc = focusClubId ? this.concentratedOrderByClub.get(focusClubId) : undefined
+    if (focusClubId && focusConc && focusConc.kind === 'attack') {
+      const targetHall = this.buildings[focusConc.targetBuildingId]
+      if (targetHall && targetHall.type === 'club_hall') {
+        const occ = unitsByBuilding[targetHall.id] ?? []
+        let fCount = 0
+        let fPower = 0
+        let aCount = 0
+        let aPower = 0
+        for (const u of occ) {
+          if (u.status === 'dead' || u.status === 'moving') continue
+          const ep = calcEffectivePower(u.basePower, u.stamina, this.rules.initialStamina)
+          if (u.clubId === focusClubId) {
+            fCount++
+            fPower += ep
+          } else if (areClubsAllied(u.clubId, focusClubId, this.diplomacy)) {
+            aCount++
+            aPower += ep
+          }
+        }
+        if (aCount > 0 && fCount > aCount && fPower > aPower) {
+          this.clubHallYieldedToFocus.add(targetHall.id)
+        }
+      }
+    }
+
     const ctx = {
       elapsedSeconds: this.elapsedSeconds,
       phase2Active: this.phase2Active,
@@ -2787,6 +2818,7 @@ export class SimulationEngine {
       valhallaShortestRouteByClub,
       unitTacticalOrders: this.unitTacticalOrders,
       concentratedOrderByClub: this.concentratedOrderByClub,
+      clubHallYieldedToFocus: this.clubHallYieldedToFocus,
       tacticalRouteByKey,
       rng: this.rng,
     }
@@ -2930,6 +2962,7 @@ export class SimulationEngine {
           }
         }
         if (allyCount > 0 && focusCount > allyCount && focusEffPower > allyEffPower) {
+          this.clubHallYieldedToFocus.add(bId)
           const adjNeighbors = this.graph.neighborsById[bId] ?? []
           for (const u of occupants) {
             if (u.status === 'dead' || u.status === 'moving') continue
