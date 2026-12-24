@@ -272,7 +272,7 @@ export function RulesConfigTab({ onNotify }: RulesConfigTabProps) {
             <NumberField
               id="rule-respawn-sec"
               label="陣亡後 [重生] 技能等待時間"
-              hint="預設 45 秒；陣亡後需等待 45 秒才可使用 [重生] 技能復活，使用 [血清] 可立刻復活"
+              hint="預設 45 秒；陣亡後需等待 45 秒才可使用 [重生] 技能復活，使用 [血清] 等待 2 秒後即可復活"
               value={rules.freeRespawnSeconds}
               unit="秒"
               min={1}

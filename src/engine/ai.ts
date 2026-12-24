@@ -36,6 +36,7 @@ export interface AiUnitView {
   moveTotalSeconds: number
   targetBuildingId: string | null
   respawnRemainingSeconds: number
+  serumRevivePending?: boolean
   inHomeBreakout: boolean
 }
 
@@ -544,6 +545,7 @@ export function decideAiCommandForUnit(
   // Rule: Top 6 highest-power players immediately use serum upon death (while serums > 0);
   // other players decide situationally based on hall threat, Valhalla contest, and remaining free respawns.
   if (unit.status === 'dead') {
+    if (unit.serumRevivePending) return null
     if (unit.serums <= 0) return null
 
     // Top 6 highest-power players revive immediately using serum!

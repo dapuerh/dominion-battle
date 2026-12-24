@@ -313,7 +313,7 @@ export function BuildingTacticalPanel({
                     </span>
                   )}
                 </span>
-                <span title={t('使用道具 [血清] 可立刻復活，不需等待 45 秒')}>
+                <span title={t('使用道具 [血清] 後，等待 2 秒後即可復活')}>
                   {t('血清')}:{' '}
                   <strong className="font-num text-[#7ae09c]">{focusUnit.serums}</strong>
                 </span>

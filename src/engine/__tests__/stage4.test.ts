@@ -666,9 +666,9 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
     expect(initialMoveSec).toBeGreaterThanOrEqual(25)
 
     engine.aiEnabled = true
-    engine.stepTicks(10) // 1 full AI cycle (2s)
+    engine.stepTicks(20) // 1 full AI cycle to trigger [血清] + 2s serum revive wait
 
-    // Rank 6 MUST have immediately revived with serum!
+    // Rank 6 MUST have revived with serum after the 2-second wait!
     const rank6After = engine.units[rank6.id]
     expect(rank6After.status).not.toBe('dead')
     expect(rank6After.serumsUsed).toBe(1)

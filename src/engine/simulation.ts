@@ -79,6 +79,8 @@ export interface UnitRuntimeState {
   duelId: string | null
   siegeTimer: number
   respawnRemainingSeconds: number
+  /** True after [血清] is used while waiting 2 seconds to revive (does not consume free [重生] charges) */
+  serumRevivePending: boolean
   kills: number
   winStreak: number
   deaths: number
@@ -424,6 +426,7 @@ export class SimulationEngine {
           duelId: null,
           siegeTimer: 0,
           respawnRemainingSeconds: 0,
+          serumRevivePending: false,
           kills: 0,
           winStreak: 0,
           deaths: 0,
@@ -1879,16 +1882,18 @@ export class SimulationEngine {
 
     if (cmd.type === 'USE_SERUM') {
       if (unit.status !== 'dead') return { ok: false, reason: '僅於陣亡狀態可使用血清復活' }
+      if (unit.serumRevivePending) return { ok: false, reason: '已使用血清，正在等待 2 秒復活中' }
       if (unit.serums <= 0) return { ok: false, reason: '血清數量不足' }
       if (!club.homeHallId || this.buildings[club.homeHallId]?.ownerClubId !== club.id) {
         return { ok: false, reason: '社團大廳已失守，無法復活' }
       }
 
-      // [血清] revives immediately without waiting 45s and without consuming free [重生] charges
+      // [血清] revives after waiting 2 seconds without consuming free [重生] charges
       unit.serums -= 1
       unit.serumsUsed += 1
       club.totalSerumsUsed += 1
-      this.respawnUnitAtHall(unit, club)
+      unit.serumRevivePending = true
+      unit.respawnRemainingSeconds = 2
       return { ok: true }
     }
 
@@ -2615,12 +2620,13 @@ export class SimulationEngine {
             0,
             Number((unit.respawnRemainingSeconds - dt).toFixed(2)),
           )
-          if (
-            unit.respawnRemainingSeconds <= 0 &&
-            unit.freeRespawnsUsed < this.rules.freeRespawnLimit
-          ) {
-            unit.freeRespawnsUsed += 1
-            this.respawnUnitAtHall(unit, club)
+          if (unit.respawnRemainingSeconds <= 0) {
+            if (unit.serumRevivePending) {
+              this.respawnUnitAtHall(unit, club)
+            } else if (unit.freeRespawnsUsed < this.rules.freeRespawnLimit) {
+              unit.freeRespawnsUsed += 1
+              this.respawnUnitAtHall(unit, club)
+            }
           }
         }
       } else if (unit.status === 'moving') {
@@ -3339,6 +3345,7 @@ export class SimulationEngine {
     unit.moveRemainingSeconds = 0
     unit.moveTotalSeconds = 0
     unit.inHomeBreakout = false
+    unit.serumRevivePending = false
 
     if (unit.freeRespawnsUsed < this.rules.freeRespawnLimit) {
       unit.respawnRemainingSeconds = this.rules.freeRespawnSeconds
@@ -3448,6 +3455,7 @@ export class SimulationEngine {
     unit.stamina = this.rules.initialStamina
     unit.ironWallAvailable = unit.role === 'bulwark'
     unit.respawnRemainingSeconds = 0
+    unit.serumRevivePending = false
     unit.siegeTimer = 0
     unit.duelId = null
   }

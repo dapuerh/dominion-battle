@@ -134,8 +134,12 @@ describe('Stage 3 Real-Time Combat & Simulation Engine', () => {
     expect(getBulwark().status).toBe('dead')
     expect(getBulwark().respawnRemainingSeconds).toBe(45)
 
-    // Use serum to respawn immediately -> stamina 100 and Iron Wall reset
+    // Use serum -> waits 2 seconds, then revives with stamina 100 and Iron Wall reset
     expect(engine.dispatchCommand({ type: 'USE_SERUM', unitId: bulwark.id }).ok).toBe(true)
+    expect(getBulwark().status).toBe('dead')
+    expect(getBulwark().serumRevivePending).toBe(true)
+    expect(getBulwark().respawnRemainingSeconds).toBe(2)
+    engine.stepTicks(Math.round(2 / SIM_TICK_SECONDS))
     expect(getBulwark().status).toBe('idle')
     expect(getBulwark().stamina).toBe(100)
     expect(getBulwark().ironWallAvailable).toBe(true)
@@ -209,11 +213,20 @@ describe('Stage 3 Real-Time Combat & Simulation Engine', () => {
     expect(earlyRespawn.ok).toBe(false)
     expect(earlyRespawn.reason).toContain('等待')
 
-    // Use [血清] immediately (0s elapsed) -> revives instantly at home hall without consuming free [重生] charges!
+    // Use [血清] -> sets 2s revive countdown (cannot double-use serum while waiting), then revives at 2s without consuming free [重生] charges!
     expect(engine.dispatchCommand({ type: 'USE_SERUM', unitId }).ok).toBe(true)
+    expect(getUnit().status).toBe('dead')
+    expect(getUnit().serumRevivePending).toBe(true)
+    expect(getUnit().respawnRemainingSeconds).toBe(2)
+    expect(engine.dispatchCommand({ type: 'USE_SERUM', unitId }).ok).toBe(false)
+
+    engine.stepTicks(Math.round(1.6 / SIM_TICK_SECONDS))
+    expect(getUnit().status).toBe('dead')
+    engine.stepTicks(Math.round(0.4 / SIM_TICK_SECONDS))
     expect(getUnit().status).toBe('idle')
     expect(getUnit().currentBuildingId).toBe(homeHallId)
     expect(getUnit().respawnRemainingSeconds).toBe(0)
+    expect(getUnit().serumRevivePending).toBe(false)
     expect(getUnit().serums).toBe(1)
     expect(getUnit().freeRespawnsUsed).toBe(0)
 
@@ -234,7 +247,7 @@ describe('Stage 3 Real-Time Combat & Simulation Engine', () => {
       expect(getUnit().freeRespawnsUsed).toBe(i)
     }
 
-    // 4. After 5 free [重生] uses are exhausted, 6th death has NO 45s free respawn; only [血清] can revive
+    // 4. After 5 free [重生] uses are exhausted, 6th death has NO 45s free respawn; only [血清] can revive (after 2s)
     expect(engine.dispatchCommand({ type: 'MANUAL_RESPAWN', unitId }).ok).toBe(true)
     expect(getUnit().status).toBe('dead')
     expect(getUnit().respawnRemainingSeconds).toBe(0)
@@ -244,8 +257,11 @@ describe('Stage 3 Real-Time Combat & Simulation Engine', () => {
     expect(getUnit().status).toBe('dead')
     expect(getUnit().freeRespawnsUsed).toBe(5)
 
-    // Still can revive immediately with remaining [血清]
+    // Still can revive with remaining [血清] after waiting 2 seconds
     expect(engine.dispatchCommand({ type: 'USE_SERUM', unitId }).ok).toBe(true)
+    expect(getUnit().status).toBe('dead')
+    expect(getUnit().respawnRemainingSeconds).toBe(2)
+    engine.stepTicks(Math.round(2 / SIM_TICK_SECONDS))
     expect(getUnit().status).toBe('idle')
     expect(getUnit().serums).toBe(0)
 
