@@ -1,0 +1,121 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Compass, Map as MapIcon, SlidersHorizontal, Users } from 'lucide-react'
+import type { AdminTab } from './engine'
+import { useConfigStore } from './store/useConfigStore'
+import { useT } from './utils/useT'
+import { TopNavBar } from './components/layout/TopNavBar'
+import { ClubEditorTab } from './components/admin/ClubEditorTab'
+import { MatchmakingTab } from './components/admin/MatchmakingTab'
+import { MapEditorTab } from './components/admin/MapEditorTab'
+import { RulesConfigTab } from './components/admin/RulesConfigTab'
+import { HomeScreen } from './components/game/HomeScreen'
+import { GameSetupWizard } from './components/game/GameSetupWizard'
+import { BattleArena } from './components/game/BattleArena'
+
+const ADMIN_TABS: {
+  id: AdminTab
+  label: string
+  icon: typeof Users
+}[] = [
+  { id: 'clubs', label: '20 社團與戰力編輯', icon: Users },
+  { id: 'matchmaking', label: '匹配落位預覽', icon: Compass },
+  { id: 'map', label: '六角格地圖編輯', icon: MapIcon },
+  { id: 'rules', label: '全域規則參數', icon: SlidersHorizontal },
+]
+
+export default function App() {
+  const { t } = useT()
+  const appMode = useConfigStore((s) => s.appMode)
+  const adminTab = useConfigStore((s) => s.adminTab)
+  const setAdminTab = useConfigStore((s) => s.setAdminTab)
+
+  const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'error' } | null>(null)
+
+  useEffect(() => {
+    document.title = t('領地爭奪戰 | 六角格 20 社團戰局模擬與後台系統')
+  }, [t])
+
+  const notify = useCallback((msg: string, tone: 'ok' | 'error' = 'ok') => {
+    setToast({ msg, tone })
+  }, [])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(null), 3600)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
+  // Dedicated full-screen Home Screen & 3-Step Setup Wizard
+  if (appMode === 'home') {
+    return <HomeScreen />
+  }
+  if (appMode === 'setup') {
+    return <GameSetupWizard />
+  }
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <TopNavBar onNotify={notify} />
+
+      {appMode === 'admin' ? (
+        <div className="flex flex-1 min-h-0 flex-col">
+          <div
+            role="tablist"
+            aria-label={t('後台編輯器分頁')}
+            className="flex items-center gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5"
+          >
+            {ADMIN_TABS.map((tab) => {
+              const Icon = tab.icon
+              const active = adminTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  id={`admin-tab-${tab.id}`}
+                  role="tab"
+                  aria-selected={active}
+                  type="button"
+                  onClick={() => setAdminTab(tab.id)}
+                  className={`relative flex items-center gap-2 px-4 py-3 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'text-[var(--accent-gold)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{t(tab.label)}</span>
+                  {active && (
+                    <span className="absolute bottom-0 left-2 right-2 h-0.5 rounded-full bg-[var(--accent-gold)]" />
+                  )}
+                </button>
+              )
+            })}
+          </div>
+
+          <main className="flex-1 min-h-0 overflow-hidden">
+            {adminTab === 'clubs' && <ClubEditorTab onNotify={notify} />}
+            {adminTab === 'matchmaking' && <MatchmakingTab onNotify={notify} />}
+            {adminTab === 'map' && <MapEditorTab onNotify={notify} />}
+            {adminTab === 'rules' && <RulesConfigTab onNotify={notify} />}
+          </main>
+        </div>
+      ) : (
+        <main className="flex-1 min-h-0 overflow-hidden">
+          <BattleArena mode={appMode} onNotify={notify} />
+        </main>
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-5 right-5 z-50 rounded-lg border px-4 py-2.5 text-xs font-medium shadow-xl ${
+            toast.tone === 'error'
+              ? 'border-[rgba(217,91,83,0.5)] bg-[#281717] text-[#f3a39e]'
+              : 'border-[rgba(214,164,75,0.4)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+          }`}
+        >
+          {t(toast.msg)}
+        </div>
+      )}
+    </div>
+  )
+}
