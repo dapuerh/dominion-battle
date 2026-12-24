@@ -85,26 +85,47 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
   const setAppMode = useConfigStore((s) => s.setAppMode)
   const playerControlClubId = useConfigStore((s) => s.playerControlClubId)
   const playerControlMemberId = useConfigStore((s) => s.playerControlMemberId)
-  const setPlayerControlTarget = useConfigStore((s) => s.setPlayerControlTarget)
 
   const rankedClubs = useMemo(() => rankAllClubs(clubs), [clubs])
 
-  const selectedClubObj =
+  // Home Club & Original Member chosen in [1. 選擇社團與視角] — never mutated by spectate dropdowns!
+  const homeClubObj =
     rankedClubs.find((rc) => rc.club.id === playerControlClubId) ?? rankedClubs[0]
+  const initialMemberId =
+    homeClubObj?.rankedMembers.find((rm) => rm.member.id === playerControlMemberId)
+      ?.member.id ??
+    homeClubObj?.rankedMembers[0]?.member.id ??
+    null
+
+  // Live Spectate POV Club & Member (can switch freely during simulation without resetting the match!)
+  const [viewClubId, setViewClubId] = useState<string>(() => homeClubObj?.club.id ?? '')
+  const [viewUnitId, setViewUnitId] = useState<string>(() => initialMemberId ?? '')
+  const [followMemberCamera, setFollowMemberCamera] = useState<boolean>(false)
+  const lastTrackedCoordRef = useRef<{ q: number; r: number } | null>(null)
+
+  useEffect(() => {
+    if (homeClubObj) setViewClubId(homeClubObj.club.id)
+    if (initialMemberId) setViewUnitId(initialMemberId)
+    setFollowMemberCamera(false)
+    lastTrackedCoordRef.current = null
+  }, [homeClubObj?.club.id, initialMemberId])
+
+  const selectedClubObj =
+    rankedClubs.find((rc) => rc.club.id === viewClubId) ?? homeClubObj
   const activeFocusUnitId =
-    selectedClubObj?.rankedMembers.find((rm) => rm.member.id === playerControlMemberId)
+    selectedClubObj?.rankedMembers.find((rm) => rm.member.id === viewUnitId)
       ?.member.id ??
     selectedClubObj?.rankedMembers[0]?.member.id ??
     null
 
   const diplomacyConfig = useMemo(
     () => ({
-      focusClubId: selectedClubObj?.club.id ?? null,
+      focusClubId: homeClubObj?.club.id ?? null,
       relations: diplomacy,
       attackPriorityClubIds:
-        selectedClubObj && selectedClubObj.rank <= 4 ? attackPriorityClubIds : undefined,
+        homeClubObj && homeClubObj.rank <= 4 ? attackPriorityClubIds : undefined,
     }),
-    [selectedClubObj, diplomacy, attackPriorityClubIds],
+    [homeClubObj, diplomacy, attackPriorityClubIds],
   )
 
   const engineRef = useRef<SimulationEngine | null>(null)
@@ -152,7 +173,7 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
   const resetSimulation = useCallback(
     (autoStart = false) => {
       const eng = new SimulationEngine(clubs, mapTiles, rules, {
-        controlledUnitId: mode === 'play' ? activeFocusUnitId : null,
+        controlledUnitId: mode === 'play' ? initialMemberId : null,
         aiEnabled: true,
         diplomacy: diplomacyConfig,
       })
@@ -161,10 +182,14 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
       setSettlementOpen(false)
       setSettlementReport(null)
       setDismissedDeathKey(null)
+      setFollowMemberCamera(false)
+      lastTrackedCoordRef.current = null
+      if (homeClubObj) setViewClubId(homeClubObj.club.id)
+      if (initialMemberId) setViewUnitId(initialMemberId)
       setSimVersion((v) => v + 1)
 
-      if (activeFocusUnitId) {
-        const u = eng.units[activeFocusUnitId]
+      if (initialMemberId) {
+        const u = eng.units[initialMemberId]
         const hall = u ? eng.buildings[u.currentBuildingId] : undefined
         if (hall) {
           setSelectedBuildingId(hall.id)
@@ -172,7 +197,7 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
         }
       }
     },
-    [clubs, mapTiles, rules, mode, activeFocusUnitId, diplomacyConfig],
+    [clubs, mapTiles, rules, mode, homeClubObj, initialMemberId, diplomacyConfig],
   )
 
   useEffect(() => {
@@ -186,21 +211,40 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
     diplomacyConfig,
   ]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Sync controlledUnitId when toggling between play & spectate or switching POV character
+  // Sync controlledUnitId when toggling between play & spectate
   useEffect(() => {
     const eng = engineRef.current
     if (!eng) return
-    eng.setControlledUnit(mode === 'play' ? activeFocusUnitId : null)
+    eng.setControlledUnit(mode === 'play' ? initialMemberId : null)
     setSimVersion((v) => v + 1)
-    if (activeFocusUnitId) {
-      const u = eng.units[activeFocusUnitId]
-      const b = u ? eng.buildings[u.currentBuildingId] : undefined
-      if (b) {
-        setSelectedBuildingId(b.id)
-        setFocusCoord({ q: b.q, r: b.r, nonce: Date.now() })
-      }
+  }, [mode, initialMemberId])
+
+  // Live camera follow while tracking a selected member's movement
+  useEffect(() => {
+    if (!followMemberCamera || isMapInteracting) return
+    const eng = engineRef.current
+    if (!eng || !activeFocusUnitId) return
+    const u = eng.units[activeFocusUnitId]
+    if (!u) return
+    let targetCoord: { q: number; r: number } | null = null
+    if (u.status === 'moving' && u.movePath.length > 0) {
+      const progress =
+        u.moveTotalSeconds > 0
+          ? Math.max(0, Math.min(1, 1 - u.moveRemainingSeconds / u.moveTotalSeconds))
+          : 0
+      const idx = Math.min(u.movePath.length - 1, Math.floor(progress * u.movePath.length))
+      targetCoord = { q: u.movePath[idx].q, r: u.movePath[idx].r }
+    } else {
+      const b = eng.buildings[u.currentBuildingId]
+      if (b) targetCoord = { q: b.q, r: b.r }
     }
-  }, [mode, activeFocusUnitId])
+    if (!targetCoord) return
+    const prev = lastTrackedCoordRef.current
+    if (!prev || prev.q !== targetCoord.q || prev.r !== targetCoord.r) {
+      lastTrackedCoordRef.current = targetCoord
+      setFocusCoord({ q: targetCoord.q, r: targetCoord.r, nonce: Date.now() })
+    }
+  }, [followMemberCamera, isMapInteracting, simVersion, activeFocusUnitId])
 
   const triggerMatchSettlement = useCallback(
     (eng: SimulationEngine) => {
@@ -293,7 +337,7 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
   const focusUnit =
     engine && activeFocusUnitId ? engine.units[activeFocusUnitId] ?? null : null
   const focusClub =
-    engine && focusUnit ? engine.clubs[focusUnit.clubId] ?? null : null
+    engine && homeClubObj ? engine.clubs[homeClubObj.club.id] ?? null : null
   const focusActiveDuel =
     engine && focusUnit?.duelId ? engine.duels[focusUnit.duelId] ?? null : null
 
@@ -316,9 +360,9 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
 
   const selectedBuildingQueues = useMemo(() => {
     if (!engine || !selectedBuildingId) return null
-    return engine.getBuildingQueues(selectedBuildingId, selectedClubObj?.club.id ?? null)
+    return engine.getBuildingQueues(selectedBuildingId, homeClubObj?.club.id ?? null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine, selectedBuildingId, selectedClubObj?.club.id, simVersion])
+  }, [engine, selectedBuildingId, homeClubObj?.club.id, simVersion])
 
   const travelSecondsToSelected = useMemo(() => {
     if (!engine || !focusUnit || !selectedBuildingId) return null
@@ -336,14 +380,45 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
     setBuildingPanelOpen(true)
   }
 
-  const handleFocusUnitCamera = () => {
-    if (!engine || !focusUnit) return
-    if (focusUnit.status === 'moving' && focusUnit.movePath.length > 0) {
-      const target = focusUnit.movePath[focusUnit.movePath.length - 1]
-      setFocusCoord({ q: target.q, r: target.r, nonce: Date.now() })
+  const focusCameraOnUnitNow = (unitId: string | null) => {
+    const eng = engineRef.current
+    if (!eng || !unitId) return
+    const u = eng.units[unitId]
+    if (!u) return
+    let targetCoord: { q: number; r: number } | null = null
+    if (u.status === 'moving' && u.movePath.length > 0) {
+      const progress =
+        u.moveTotalSeconds > 0
+          ? Math.max(0, Math.min(1, 1 - u.moveRemainingSeconds / u.moveTotalSeconds))
+          : 0
+      const idx = Math.min(u.movePath.length - 1, Math.floor(progress * u.movePath.length))
+      targetCoord = { q: u.movePath[idx].q, r: u.movePath[idx].r }
     } else {
-      const b = engine.buildings[focusUnit.currentBuildingId]
-      if (b) setFocusCoord({ q: b.q, r: b.r, nonce: Date.now() })
+      const b = eng.buildings[u.currentBuildingId]
+      if (b) targetCoord = { q: b.q, r: b.r }
+    }
+    if (targetCoord) {
+      lastTrackedCoordRef.current = targetCoord
+      setFocusCoord({ q: targetCoord.q, r: targetCoord.r, nonce: Date.now() })
+    }
+  }
+
+  const handleFocusUnitCamera = () => {
+    if (!activeFocusUnitId) return
+    setFollowMemberCamera(true)
+    focusCameraOnUnitNow(activeFocusUnitId)
+  }
+
+  const handleReturnToOriginalMember = () => {
+    if (!homeClubObj || !initialMemberId) return
+    setViewClubId(homeClubObj.club.id)
+    setViewUnitId(initialMemberId)
+    setFollowMemberCamera(true)
+    lastTrackedCoordRef.current = null
+    focusCameraOnUnitNow(initialMemberId)
+    const origName = engineRef.current?.units[initialMemberId]?.name
+    if (origName) {
+      onNotify(`${t('已返回原追蹤成員：')}${t(origName)}`, 'ok')
     }
   }
 
@@ -1236,7 +1311,10 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
               }
               focusCoord={focusCoord}
               onTileClick={handleMapTileClick}
-              onTouchInteractChange={setIsMapInteracting}
+              onTouchInteractChange={(active) => {
+                setIsMapInteracting(active)
+                if (active) setFollowMemberCamera(false)
+              }}
             />
           </div>
 
@@ -1460,7 +1538,7 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
               </button>
             </div>
 
-            {/* Club & Member Selector (works in BOTH Play and AI Spectate POV!) */}
+            {/* Club & Member Selector (switches camera to Club Spawn / tracks Member without resetting simulation!) */}
             <div className="grid grid-cols-1 gap-2">
               <select
                 id="play-select-club"
@@ -1468,7 +1546,18 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
                 onChange={(e) => {
                   const cId = e.target.value
                   const target = rankedClubs.find((rc) => rc.club.id === cId)
-                  setPlayerControlTarget(cId, target?.rankedMembers[0]?.member.id ?? '')
+                  const firstMemberId = target?.rankedMembers[0]?.member.id ?? ''
+                  setViewClubId(cId)
+                  setViewUnitId(firstMemberId)
+                  setFollowMemberCamera(false)
+                  lastTrackedCoordRef.current = null
+                  const eng = engineRef.current
+                  const hallId = eng?.clubs[cId]?.homeHallId
+                  const hall = hallId ? eng?.buildings[hallId] : undefined
+                  if (hall) {
+                    setSelectedBuildingId(hall.id)
+                    setFocusCoord({ q: hall.q, r: hall.r, nonce: Date.now() })
+                  }
                 }}
                 aria-label={t('選擇社團')}
                 className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-gold)] focus:outline-none"
@@ -1483,9 +1572,11 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
                 id="play-select-member"
                 value={activeFocusUnitId ?? ''}
                 onChange={(e) => {
-                  if (selectedClubObj) {
-                    setPlayerControlTarget(selectedClubObj.club.id, e.target.value)
-                  }
+                  const mId = e.target.value
+                  setViewUnitId(mId)
+                  setFollowMemberCamera(true)
+                  lastTrackedCoordRef.current = null
+                  focusCameraOnUnitNow(mId)
                 }}
                 aria-label={t('選擇玩家角色')}
                 className="w-full rounded border border-[var(--border-default)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-gold)] focus:outline-none"
@@ -1497,6 +1588,21 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
                   </option>
                 ))}
               </select>
+
+              <button
+                id="btn-return-original-member"
+                type="button"
+                onClick={handleReturnToOriginalMember}
+                className="flex w-full items-center justify-center gap-1.5 rounded border border-[rgba(214,164,75,0.4)] bg-[var(--accent-gold-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-gold)] hover:bg-[rgba(214,164,75,0.22)] transition-colors cursor-pointer"
+              >
+                <Crosshair className="h-3.5 w-3.5" />
+                <span>
+                  {t('返回原追蹤成員')}
+                  {initialMemberId && engine?.units[initialMemberId]
+                    ? `（${t(engine.units[initialMemberId].name)}）`
+                    : ''}
+                </span>
+              </button>
             </div>
 
             {/* Active AI Priority Attack Target Readout */}
