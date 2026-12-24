@@ -16,11 +16,13 @@ import {
   COLOR_RING_META,
   MAX_MEMBERS_PER_CLUB,
   exportClubsToCsv,
+  parsePowerValue,
   rankAllClubs,
 } from '../../engine'
 import type { ColorRing, RankedMember } from '../../engine'
 import { useConfigStore } from '../../store/useConfigStore'
 import { downloadCsvFile, formatNumber } from '../../utils/io'
+import { useT } from '../../utils/useT'
 import { CsvImportModal, GeneratorModal } from './ClubModals'
 import { ColorRingPill, RoleBadge } from './RoleBadge'
 
@@ -49,18 +51,19 @@ function MemberRow({
   ) => void
   onDelete: (clubId: string, memberId: string) => void
 }) {
+  const { t } = useT()
   const { member, rankInClub, role, serums } = item
-  const [nameDraft, setNameDraft] = useState(member.name)
-  const [powerDraft, setPowerDraft] = useState(String(member.basePower))
+  const [nameDraft, setNameDraft] = useState(() => t(member.name))
+  const [powerDraft, setPowerDraft] = useState(() => t(formatNumber(member.basePower)))
   const [serumDraft, setSerumDraft] = useState(String(serums))
 
   useEffect(() => {
-    setNameDraft(member.name)
-  }, [member.name])
+    setNameDraft(t(member.name))
+  }, [member.name, t])
 
   useEffect(() => {
-    setPowerDraft(String(member.basePower))
-  }, [member.basePower])
+    setPowerDraft(t(formatNumber(member.basePower)))
+  }, [member.basePower, t])
 
   useEffect(() => {
     setSerumDraft(String(serums))
@@ -68,21 +71,23 @@ function MemberRow({
 
   const commitName = () => {
     const trimmed = nameDraft.trim()
-    if (trimmed && trimmed !== member.name) {
+    if (trimmed && trimmed !== t(member.name)) {
       onUpdate(clubId, member.id, { name: trimmed })
     } else {
-      setNameDraft(member.name)
+      setNameDraft(t(member.name))
     }
   }
 
   const commitPower = () => {
-    const parsed = Math.round(Number(powerDraft))
+    const parsed = parsePowerValue(powerDraft)
     if (Number.isFinite(parsed) && parsed > 0) {
       if (parsed !== member.basePower) {
         onUpdate(clubId, member.id, { basePower: parsed })
+      } else {
+        setPowerDraft(t(formatNumber(member.basePower)))
       }
     } else {
-      setPowerDraft(String(member.basePower))
+      setPowerDraft(t(formatNumber(member.basePower)))
     }
   }
 
@@ -128,9 +133,7 @@ function MemberRow({
       </td>
       <td className="py-1.5 px-2 w-32">
         <input
-          type="number"
-          min={1}
-          step={100}
+          type="text"
           value={powerDraft}
           onChange={(e) => setPowerDraft(e.target.value)}
           onBlur={commitPower}
@@ -185,6 +188,7 @@ function MemberRow({
 }
 
 export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
+  const { t } = useT()
   const clubs = useConfigStore((s) => s.clubs)
   const selectedClubId = useConfigStore((s) => s.selectedClubId)
   const setSelectedClubId = useConfigStore((s) => s.setSelectedClubId)
@@ -415,13 +419,13 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
                         style={{ backgroundColor: rc.club.color }}
                       />
                       <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                        {rc.club.name}
+                        {t(rc.club.name)}
                       </span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <ColorRingPill ring={rc.ring} compact />
-                      <span className="font-num text-xs font-semibold text-[var(--text-primary)] w-20 text-right">
-                        {formatNumber(rc.totalPower)}
+                      <span className="font-num text-xs font-semibold text-[var(--text-primary)] w-24 text-right">
+                        {t(formatNumber(rc.totalPower))}
                       </span>
                     </div>
                   </div>
@@ -519,12 +523,12 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
                 {/* Power Summary & Quick Scaling */}
                 <div className="flex flex-col items-end gap-2.5 shrink-0">
                   <div className="text-right">
-                    <div className="text-[11px] text-[var(--text-muted)]">社團總戰力</div>
+                    <div className="text-[11px] text-[var(--text-muted)]">{t('社團總戰力')}</div>
                     <div className="font-num text-2xl font-bold text-[var(--accent-gold)] leading-tight">
-                      {formatNumber(selectedRanked.totalPower)}
+                      {t(formatNumber(selectedRanked.totalPower))}
                     </div>
                     <div className="font-num text-xs text-[var(--text-secondary)]">
-                      人均 {formatNumber(selectedRanked.avgPower)}
+                      {t('人均')} {t(formatNumber(selectedRanked.avgPower))}
                     </div>
                   </div>
 

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Dices, FileSpreadsheet, Sparkles, X } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { Dices, FileSpreadsheet, Sparkles, Upload, X } from 'lucide-react'
 import {
   MAX_MEMBERS_PER_CLUB,
   parseMultiClubCsv,
@@ -7,6 +7,8 @@ import {
 } from '../../engine'
 import type { PowerDistributionPreset } from '../../engine'
 import { useConfigStore } from '../../store/useConfigStore'
+import { readFileAsText } from '../../utils/io'
+import { useT } from '../../utils/useT'
 
 interface GeneratorModalProps {
   open: boolean
@@ -210,12 +212,15 @@ export function CsvImportModal({
   onClose,
   onImported,
 }: CsvImportModalProps) {
+  const { t } = useT()
   const replaceClubMembers = useConfigStore((s) => s.replaceClubMembers)
   const batchImportClubsCsv = useConfigStore((s) => s.batchImportClubsCsv)
+  const csvFileInputRef = useRef<HTMLInputElement>(null)
 
   const [scope, setScope] = useState<'single' | 'multi'>(initialScope)
   const [mergeMode, setMergeMode] = useState<'replace' | 'append'>('replace')
   const [rawText, setRawText] = useState('')
+  const [uploadedFilename, setUploadedFilename] = useState<string | null>(null)
 
   const singlePreview = useMemo(() => {
     if (scope !== 'single' || !rawText.trim()) return null
@@ -234,6 +239,19 @@ export function CsvImportModal({
       ? (singlePreview?.members.length ?? 0) > 0
       : (multiPreview?.clubsByName.size ?? 0) > 0
 
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      const text = await readFileAsText(file)
+      setRawText(text)
+      setUploadedFilename(file.name)
+    } catch {
+      setUploadedFilename(null)
+    }
+  }
+
   const handleImport = () => {
     if (scope === 'single' && singlePreview && singlePreview.members.length > 0) {
       if (mergeMode === 'replace') {
@@ -243,16 +261,22 @@ export function CsvImportModal({
           useConfigStore.getState().clubs.find((c) => c.id === selectedClubId)?.members ?? []
         replaceClubMembers(selectedClubId, [...existing, ...singlePreview.members])
       }
-      onImported(`已匯入 ${singlePreview.members.length} 名成員至「${selectedClubName}」`)
+      onImported(
+        `${t('已匯入')} ${singlePreview.members.length} ${t('名成員至')}「${t(selectedClubName)}」`,
+      )
       setRawText('')
+      setUploadedFilename(null)
       onClose()
       return
     }
 
     if (scope === 'multi' && multiPreview && multiPreview.clubsByName.size > 0) {
       const res = batchImportClubsCsv(multiPreview.clubsByName, mergeMode)
-      onImported(`已批次更新 ${res.updatedClubs} 個社團，共匯入 ${res.totalMembers} 名成員`)
+      onImported(
+        `${t('已批次更新')} ${res.updatedClubs} ${t('個社團，共匯入')} ${res.totalMembers} ${t('名成員')}`,
+      )
       setRawText('')
+      setUploadedFilename(null)
       onClose()
     }
   }
@@ -269,7 +293,7 @@ export function CsvImportModal({
           <div className="flex items-center gap-2">
             <FileSpreadsheet className="h-4 w-4 text-[var(--accent-gold)]" />
             <h2 id="csv-modal-title" className="text-sm font-bold text-[var(--text-primary)]">
-              批次貼上 CSV／文字資料匯入
+              {t('匯入 CSV 檔案／批次貼上資料')}
             </h2>
           </div>
           <button
@@ -294,7 +318,7 @@ export function CsvImportModal({
                     : 'text-[var(--text-secondary)]'
                 }`}
               >
-                單社團（{selectedClubName}）
+                {t('單社團')}（{t(selectedClubName)}）
               </button>
               <button
                 type="button"
@@ -305,7 +329,7 @@ export function CsvImportModal({
                     : 'text-[var(--text-secondary)]'
                 }`}
               >
-                全社團批次（3 欄格式）
+                {t('全社團批次（4 欄格式）')}
               </button>
             </div>
 
@@ -318,7 +342,7 @@ export function CsvImportModal({
                   onChange={() => setMergeMode('replace')}
                   className="accent-[var(--accent-gold)]"
                 />
-                覆蓋既有成員
+                {t('覆蓋既有成員')}
               </label>
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input
@@ -328,16 +352,45 @@ export function CsvImportModal({
                   onChange={() => setMergeMode('append')}
                   className="accent-[var(--accent-gold)]"
                 />
-                附加至現有名單
+                {t('附加至現有名單')}
               </label>
             </div>
           </div>
 
-          <p className="text-xs text-[var(--text-muted)]">
-            {scope === 'single'
-              ? '每行一筆，支援逗號、Tab 或空格分隔，格式：「玩家名稱, 基礎戰力」（例如：凌風劍豪, 18500）'
-              : '每行一筆，支援逗號或 Tab 分隔，格式：「社團名稱, 玩家名稱, 基礎戰力」（若社團名稱符合現有社團將直接寫入，否則依序填入）'}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-[var(--text-muted)] flex-1">
+              {scope === 'single'
+                ? t(
+                    '格式：「成員名稱, 基礎戰力, 血清數量」（戰力支援 110億、110025萬；未滿 40 人則漏空，第 41 人起自動無視）',
+                  )
+                : t(
+                    '格式：「社團名稱, 成員名稱, 基礎戰力, 血清數量」（支援繁／簡體中文、110億／110025萬；未滿 40 人漏空，第 41 人起無視）',
+                  )}
+            </p>
+            <input
+              ref={csvFileInputRef}
+              type="file"
+              accept=".csv,text/csv,.txt"
+              className="hidden"
+              onChange={handleFileUpload}
+            />
+            <button
+              id="btn-csv-modal-upload-file"
+              type="button"
+              onClick={() => csvFileInputRef.current?.click()}
+              className="flex shrink-0 items-center gap-1.5 rounded-md border border-[rgba(214,164,75,0.45)] bg-[var(--accent-gold-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-gold)] hover:bg-[rgba(214,164,75,0.22)] cursor-pointer"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>{t('選擇 .csv 檔案')}</span>
+            </button>
+          </div>
+
+          {uploadedFilename && (
+            <div className="text-[11px] text-[var(--status-ok)]">
+              {t('已載入檔案：')}
+              <span className="font-num">{uploadedFilename}</span>
+            </div>
+          )}
 
           <textarea
             id="csv-paste-textarea"
@@ -346,8 +399,8 @@ export function CsvImportModal({
             onChange={(e) => setRawText(e.target.value)}
             placeholder={
               scope === 'single'
-                ? '玩家名稱, 基礎戰力\n凌風戰將, 19200\n破曉之刃, 17850\n玄影衛士, 15400'
-                : '社團名稱, 玩家名稱, 基礎戰力\n蒼穹騎士團, 凌風戰將, 19200\n赤焰遠征軍, 破曉之刃, 18400'
+                ? '成員名稱, 基礎戰力, 血清數量\n凌風戰將, 110億, 30\n破曉之刃, 110025萬, 26\n玄影衛士, 15400, 10'
+                : '社團名稱, 成員名稱, 基礎戰力, 血清數量\n蒼穹騎士團, 凌風戰將, 110億, 30\n赤焰遠征軍, 破曉之刃, 110025萬, 26'
             }
             className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-input)] p-3 font-num text-xs leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-gold)] focus:outline-none"
           />
@@ -358,40 +411,47 @@ export function CsvImportModal({
               {scope === 'single' && singlePreview && (
                 <div className="flex items-center justify-between">
                   <span className="text-[var(--text-secondary)]">
-                    成功解析{' '}
+                    {t('成功解析')}{' '}
                     <strong className="font-num text-[var(--status-ok)]">
                       {singlePreview.members.length}
                     </strong>{' '}
-                    筆有效成員
+                    {t('筆有效成員')}
                   </span>
                   {singlePreview.skippedLines > 0 && (
                     <span className="text-[var(--status-warn)]">
-                      略過 {singlePreview.skippedLines} 行
+                      {t('略過')} {singlePreview.skippedLines} {t('行')}
                     </span>
                   )}
                 </div>
               )}
               {scope === 'multi' && multiPreview && (
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[var(--text-secondary)]">
-                    識別{' '}
+                    {t('識別')}{' '}
                     <strong className="font-num text-[var(--status-ok)]">
                       {multiPreview.clubsByName.size}
                     </strong>{' '}
-                    組社團，共{' '}
+                    {t('組社團，共')}{' '}
                     <strong className="font-num text-[var(--status-ok)]">
                       {Array.from(multiPreview.clubsByName.values()).reduce(
                         (s, arr) => s + arr.length,
                         0,
                       )}
                     </strong>{' '}
-                    筆成員
+                    {t('筆成員')}
                   </span>
-                  {multiPreview.skippedLines > 0 && (
-                    <span className="text-[var(--status-warn)]">
-                      略過 {multiPreview.skippedLines} 行
-                    </span>
-                  )}
+                  <div className="flex items-center gap-3">
+                    {multiPreview.ignoredOverflowCount > 0 && (
+                      <span className="text-[var(--text-muted)]">
+                        {t('已無視超過 40 人上限共')} {multiPreview.ignoredOverflowCount} {t('筆')}
+                      </span>
+                    )}
+                    {multiPreview.skippedLines > 0 && (
+                      <span className="text-[var(--status-warn)]">
+                        {t('略過')} {multiPreview.skippedLines} {t('行')}
+                      </span>
+                    )}
+                  </div>
                 </div>
               )}
               {((scope === 'single' && singlePreview?.warnings.length) ||
@@ -400,7 +460,7 @@ export function CsvImportModal({
                   {(scope === 'single' ? singlePreview!.warnings : multiPreview!.warnings)
                     .slice(0, 5)
                     .map((w, idx) => (
-                      <li key={idx}>• {w}</li>
+                      <li key={idx}>• {t(w)}</li>
                     ))}
                 </ul>
               ) : null}
@@ -414,7 +474,7 @@ export function CsvImportModal({
             onClick={onClose}
             className="rounded-md border border-[var(--border-default)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
           >
-            取消
+            {t('取消')}
           </button>
           <button
             id="btn-confirm-csv-import"
@@ -423,7 +483,7 @@ export function CsvImportModal({
             onClick={handleImport}
             className="rounded-md bg-[var(--accent-gold)] px-4 py-1.5 text-xs font-semibold text-[#12100c] hover:bg-[var(--accent-gold-hover)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
-            確認匯入
+            {t('確認匯入')}
           </button>
         </div>
       </div>

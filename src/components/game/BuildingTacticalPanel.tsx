@@ -149,11 +149,11 @@ function QueueMemberRow({ entry }: { entry: BuildingQueueEntry }) {
             <div className="shrink-0 grid grid-cols-[auto_auto] items-center gap-x-2.5 gap-y-0.5 text-right leading-tight">
               <span className="text-[10.5px] text-[#9fa5ac]">{t('基礎戰力')}</span>
               <span className="font-num text-xs font-bold text-[#ece8df]">
-                {formatNumber(entry.basePower)}
+                {t(formatNumber(entry.basePower))}
               </span>
               <span className="text-[10.5px] text-[#9fa5ac]">{t('實時戰力')}</span>
               <span className="font-num text-xs font-bold text-[#ece8df]">
-                {formatNumber(entry.effectivePower)}
+                {t(formatNumber(entry.effectivePower))}
               </span>
             </div>
           </div>

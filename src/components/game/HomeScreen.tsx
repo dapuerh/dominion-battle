@@ -1,14 +1,15 @@
 import { useMemo } from 'react'
-import { FolderOpen, Globe, Hexagon, Play, Settings2, Shield, Swords, Users } from 'lucide-react'
+import { FileSpreadsheet, FolderOpen, Globe, Hexagon, Play, Settings2, Shield, Swords, Users } from 'lucide-react'
 import { useConfigStore } from '../../store/useConfigStore'
 import { HexMapCanvas } from '../../renderer/HexMapCanvas'
 import { useT } from '../../utils/useT'
 
 interface HomeScreenProps {
   onOpenJsonPresets: () => void
+  onImportCsv: () => void
 }
 
-export function HomeScreen({ onOpenJsonPresets }: HomeScreenProps) {
+export function HomeScreen({ onOpenJsonPresets, onImportCsv }: HomeScreenProps) {
   const { t, language } = useT()
   const clubs = useConfigStore((s) => s.clubs)
   const mapTiles = useConfigStore((s) => s.mapTiles)
@@ -121,6 +122,16 @@ export function HomeScreen({ onOpenJsonPresets }: HomeScreenProps) {
             >
               <FolderOpen className="h-4 w-4" />
               <span>{t('讀取對局參數')}</span>
+            </button>
+
+            <button
+              id="btn-home-import-csv"
+              type="button"
+              onClick={onImportCsv}
+              className="flex items-center justify-center gap-2 rounded-lg border border-[rgba(88,169,116,0.45)] bg-[rgba(88,169,116,0.14)] px-5 py-3 text-sm font-semibold text-[#8ee6a8] hover:bg-[rgba(88,169,116,0.24)] transition-colors cursor-pointer"
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              <span>{t('匯入 CSV')}</span>
             </button>
           </div>
 

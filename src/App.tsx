@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Compass, Map as MapIcon, SlidersHorizontal, Users } from 'lucide-react'
+import { parseMultiClubCsv } from './engine'
 import type { AdminTab } from './engine'
 import { useConfigStore } from './store/useConfigStore'
+import { readFileAsText } from './utils/io'
 import { useT } from './utils/useT'
 import { TopNavBar } from './components/layout/TopNavBar'
 import { ClubEditorTab } from './components/admin/ClubEditorTab'
@@ -29,6 +31,8 @@ export default function App() {
   const appMode = useConfigStore((s) => s.appMode)
   const adminTab = useConfigStore((s) => s.adminTab)
   const setAdminTab = useConfigStore((s) => s.setAdminTab)
+  const batchImportClubsCsv = useConfigStore((s) => s.batchImportClubsCsv)
+  const csvFileInputRef = useRef<HTMLInputElement>(null)
 
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'error' } | null>(null)
   const [jsonModalOpen, setJsonModalOpen] = useState(false)
@@ -48,9 +52,42 @@ export default function App() {
     setJsonModalOpen(true)
   }, [])
 
+  const openCsvImport = useCallback(() => {
+    csvFileInputRef.current?.click()
+  }, [])
+
   const showParamFileError = useCallback((filename?: string) => {
     setParamErrorFile({ open: true, filename })
   }, [])
+
+  const handleGlobalCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      const text = await readFileAsText(file)
+      if (!text.trim()) {
+        showParamFileError(file.name)
+        return
+      }
+      const parsed = parseMultiClubCsv(text)
+      if (parsed.clubsByName.size === 0) {
+        showParamFileError(file.name)
+        return
+      }
+      const res = batchImportClubsCsv(parsed.clubsByName, 'replace')
+      const overflowNote =
+        parsed.ignoredOverflowCount > 0
+          ? `（已無視超過 40 人上限共 ${parsed.ignoredOverflowCount} 筆）`
+          : ''
+      notify(
+        `${t('成功匯入 CSV：')}${file.name}（${t('更新')} ${res.updatedClubs} ${t('組社團、共')} ${res.totalMembers} ${t('人')}）${t(overflowNote)}`,
+        'ok',
+      )
+    } catch {
+      showParamFileError(file.name)
+    }
+  }
 
   const handlePresetLoaded = useCallback(
     (filename: string) => {
@@ -67,6 +104,14 @@ export default function App() {
 
   const globalOverlays = (
     <>
+      <input
+        ref={csvFileInputRef}
+        id="global-csv-file-input"
+        type="file"
+        accept=".csv,text/csv,.txt"
+        className="hidden"
+        onChange={handleGlobalCsvFileChange}
+      />
       <JsonPresetModal
         open={jsonModalOpen}
         onClose={() => setJsonModalOpen(false)}
@@ -93,11 +138,11 @@ export default function App() {
     </>
   )
 
-  // Dedicated full-screen Home Screen & 3-Step Setup Wizard
+  // Dedicated full-screen Home Screen & Setup Wizard
   if (appMode === 'home') {
     return (
       <>
-        <HomeScreen onOpenJsonPresets={openJsonPresets} />
+        <HomeScreen onOpenJsonPresets={openJsonPresets} onImportCsv={openCsvImport} />
         {globalOverlays}
       </>
     )
@@ -105,7 +150,7 @@ export default function App() {
   if (appMode === 'setup') {
     return (
       <>
-        <GameSetupWizard onOpenJsonPresets={openJsonPresets} />
+        <GameSetupWizard onOpenJsonPresets={openJsonPresets} onImportCsv={openCsvImport} />
         {globalOverlays}
       </>
     )
@@ -116,6 +161,7 @@ export default function App() {
       <TopNavBar
         onNotify={notify}
         onOpenJsonPresets={openJsonPresets}
+        onImportCsv={openCsvImport}
         onInvalidParamFile={showParamFileError}
       />
 

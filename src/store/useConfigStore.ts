@@ -10,6 +10,7 @@ import {
   scaleClubPower,
   validateConfigBundle,
 } from '../engine'
+import { localizeText } from '../utils/i18n'
 import type {
   AdminTab,
   AppMode,
@@ -315,8 +316,13 @@ export const useConfigStore = create<ConfigStoreState>()(
         const nextClubs = currentClubs.map((c) => ({ ...c, members: [...c.members] }))
         const matchedIndices = new Set<number>()
 
+        const normalizeName = (s: string) => localizeText(s.trim(), 'zh-TW')
+
         for (const [name, list] of entries) {
-          const idx = nextClubs.findIndex((c) => c.name === name)
+          const normName = normalizeName(name)
+          const idx = nextClubs.findIndex(
+            (c, i) => !matchedIndices.has(i) && (c.name === name || normalizeName(c.name) === normName),
+          )
           if (idx >= 0) {
             matchedIndices.add(idx)
             const merged =
@@ -348,7 +354,19 @@ export const useConfigStore = create<ConfigStoreState>()(
           slot++
         }
 
-        set({ clubs: applyLockedRankColors(nextClubs), lastSavedAt: new Date().toISOString() })
+        const lockedClubs = applyLockedRankColors(nextClubs)
+        const currentClubId = get().playerControlClubId
+        const currentClub = lockedClubs.find((c) => c.id === currentClubId) ?? lockedClubs[0]
+        const currentMemberId = get().playerControlMemberId
+        const memberStillExists = currentClub?.members.some((m) => m.id === currentMemberId)
+        set({
+          clubs: lockedClubs,
+          playerControlClubId: currentClub?.id ?? currentClubId,
+          playerControlMemberId: memberStillExists
+            ? currentMemberId
+            : currentClub?.members[0]?.id ?? '',
+          lastSavedAt: new Date().toISOString(),
+        })
         return { updatedClubs, totalMembers }
       },
 

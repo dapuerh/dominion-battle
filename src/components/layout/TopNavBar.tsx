@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import {
   CheckCircle2,
   Download,
+  FileSpreadsheet,
   FolderOpen,
   Globe,
   Hexagon,
@@ -18,6 +19,7 @@ import type { AppMode } from '../../engine'
 interface TopNavBarProps {
   onNotify: (msg: string, tone?: 'ok' | 'error') => void
   onOpenJsonPresets: () => void
+  onImportCsv: () => void
   onInvalidParamFile: (filename?: string) => void
 }
 
@@ -27,7 +29,12 @@ const MODE_OPTIONS: { id: AppMode; label: string; icon: typeof Settings2 }[] = [
   { id: 'spectate', label: 'AI 觀戰', icon: Play },
 ]
 
-export function TopNavBar({ onNotify, onOpenJsonPresets, onInvalidParamFile }: TopNavBarProps) {
+export function TopNavBar({
+  onNotify,
+  onOpenJsonPresets,
+  onImportCsv,
+  onInvalidParamFile,
+}: TopNavBarProps) {
   const { t, language } = useT()
   const appMode = useConfigStore((s) => s.appMode)
   const setAppMode = useConfigStore((s) => s.setAppMode)
@@ -171,6 +178,17 @@ export function TopNavBar({ onNotify, onOpenJsonPresets, onInvalidParamFile }: T
         >
           <FolderOpen className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">{t('參數庫')}</span>
+        </button>
+
+        <button
+          id="btn-nav-import-csv"
+          type="button"
+          onClick={onImportCsv}
+          className="flex items-center gap-1.5 rounded-md border border-[rgba(88,169,116,0.45)] bg-[rgba(88,169,116,0.14)] px-2.5 py-1.5 text-xs font-medium text-[#8ee6a8] hover:bg-[rgba(88,169,116,0.24)] transition-colors cursor-pointer"
+          title={t('匯入 CSV 檔案（社團名稱、成員名稱、基礎戰力、血清數量）')}
+        >
+          <FileSpreadsheet className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">{t('匯入 CSV')}</span>
         </button>
 
         <input

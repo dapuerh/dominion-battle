@@ -170,13 +170,13 @@ export function SpecificMemberOrderModal({
                       <span className="text-[#cfd4d8]">
                         {t('基礎戰力')}:{' '}
                         <strong className="font-num text-[#eccd14]">
-                          {formatNumber(member.basePower)}
+                          {t(formatNumber(member.basePower))}
                         </strong>
                       </span>
                       <span className="text-[#9fa5ac]">
                         {t('實時戰力')}:{' '}
                         <strong className="font-num text-[#e6e3db]">
-                          {formatNumber(member.effectivePower)}
+                          {t(formatNumber(member.effectivePower))}
                         </strong>
                       </span>
                       <div className="relative h-3.5 w-28 overflow-hidden rounded-[2px] bg-[#1e2428] border border-white/10">

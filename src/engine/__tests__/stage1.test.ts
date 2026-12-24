@@ -192,4 +192,54 @@ describe('Stage 1 Core Engine', () => {
       }).valid,
     ).toBe(false)
   })
+
+  it('imports 4-column CSV with 億/萬 power units, <40 empty slots, >40 ignore, and bidirectional Trad/Simp conversion', async () => {
+    const { parsePowerValue } = await import('../clubs')
+    const { formatNumber } = await import('../../utils/io')
+    const { localizeText } = await import('../../utils/i18n')
+
+    // 1. Power parsing & display formatting
+    expect(parsePowerValue('110億')).toBe(11_000_000_000)
+    expect(parsePowerValue('110亿')).toBe(11_000_000_000)
+    expect(parsePowerValue('110025萬')).toBe(1_100_250_000)
+    expect(parsePowerValue('110025万')).toBe(1_100_250_000)
+    expect(formatNumber(11_000_000_000)).toBe('110億')
+    expect(formatNumber(1_100_250_000)).toBe('110025萬')
+
+    // 2. Bidirectional Traditional <-> Simplified conversion
+    expect(localizeText('苍穹骑士团', 'zh-TW')).toBe('蒼穹騎士團')
+    expect(localizeText('凌风行者', 'zh-TW')).toBe('凌風行者')
+    expect(localizeText('110亿', 'zh-TW')).toBe('110億')
+    expect(localizeText('110025万', 'zh-TW')).toBe('110025萬')
+    expect(localizeText('蒼穹騎士團', 'zh-CN')).toBe('苍穹骑士团')
+    expect(localizeText('110億', 'zh-CN')).toBe('110亿')
+    expect(localizeText('110025萬', 'zh-CN')).toBe('110025万')
+    // Ensure exact error alert string is untouched in zh-TW
+    expect(localizeText('此文件無法打開，請檢查文件是否參數錯誤或損毀。', 'zh-TW')).toBe(
+      '此文件無法打開，請檢查文件是否參數錯誤或損毀。',
+    )
+
+    // 3. 4-column CSV: Club A has 3 members (< 40 -> leaves remaining 37 slots empty),
+    //    Club B has 45 members (> 40 -> directly ignores 41st..45th rows)
+    const rows = [
+      '\uFEFF社团名称,成员名称,基础战力,血清数量',
+      '苍穹骑士团,凌风战将,110亿,30',
+      '苍穹骑士团,破晓之刃,110025万,26',
+      '苍穹骑士团,玄影卫士,"15,400",0',
+    ]
+    for (let i = 1; i <= 45; i++) {
+      rows.push(`赤焰遠征軍,遠征成員${i},${10000 + i * 100},${i % 5}`)
+    }
+    const res = parseMultiClubCsv(rows.join('\n'))
+    expect(res.clubsByName.size).toBe(2)
+    const clubA = res.clubsByName.get('苍穹骑士团')!
+    const clubB = res.clubsByName.get('赤焰遠征軍')!
+    expect(clubA).toHaveLength(3)
+    expect(clubA[0]).toMatchObject({ name: '凌风战将', basePower: 11_000_000_000, serums: 30 })
+    expect(clubA[1]).toMatchObject({ name: '破晓之刃', basePower: 1_100_250_000, serums: 26 })
+    expect(clubA[2]).toMatchObject({ name: '玄影卫士', basePower: 15400, serums: 0 })
+    expect(clubB).toHaveLength(40)
+    expect(clubB[39].name).toBe('遠征成員40')
+    expect(res.ignoredOverflowCount).toBe(5)
+  })
 })

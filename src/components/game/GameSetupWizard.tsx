@@ -7,6 +7,7 @@ import {
   Check,
   ChevronsUp,
   Crosshair,
+  FileSpreadsheet,
   FolderOpen,
   Globe,
   Handshake,
@@ -25,9 +26,10 @@ import { ColorRingPill, RoleBadge } from '../admin/RoleBadge'
 
 interface GameSetupWizardProps {
   onOpenJsonPresets: () => void
+  onImportCsv: () => void
 }
 
-export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
+export function GameSetupWizard({ onOpenJsonPresets, onImportCsv }: GameSetupWizardProps) {
   const { t, language } = useT()
   const clubs = useConfigStore((s) => s.clubs)
   const mapTiles = useConfigStore((s) => s.mapTiles)
@@ -224,6 +226,15 @@ export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
           >
             <FolderOpen className="h-3.5 w-3.5" />
             <span>{t('讀取對局參數 (json)')}</span>
+          </button>
+          <button
+            id="btn-setup-import-csv"
+            type="button"
+            onClick={onImportCsv}
+            className="flex items-center gap-1.5 rounded-md border border-[rgba(88,169,116,0.45)] bg-[rgba(88,169,116,0.14)] px-2.5 py-1.5 text-xs font-medium text-[#8ee6a8] hover:bg-[rgba(88,169,116,0.24)] transition-colors cursor-pointer"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            <span>{t('匯入 CSV')}</span>
           </button>
         </div>
 

@@ -291,14 +291,83 @@ export interface CsvParseResult {
 }
 
 /**
- * Parses pasted CSV / TSV / plain text lines into MemberConfig records for a single club.
- * Supported row formats:
- *   - "玩家名稱, 12500"
- *   - "玩家名稱\t12500"
+ * Parses a combat power string into an integer.
+ * Supports plain numbers (with optional commas/spaces) as well as Traditional/Simplified Chinese units:
+ * - "110億" / "110亿" => 11,000,000,000
+ * - "110025萬" / "110025万" => 1,100,250,000
+ * - "11億25萬" => 1,100,250,000
+ */
+export function parsePowerValue(raw: string): number {
+  const cleaned = raw.replace(/^\uFEFF/, '').replace(/[,\s_]/g, '').trim()
+  if (!cleaned) return NaN
+
+  // Combined "X億Y萬" / "X亿Y万"
+  const comboMatch = cleaned.match(/^([0-9]+(?:\.[0-9]+)?)[億亿]([0-9]+(?:\.[0-9]+)?)[萬万]?$/)
+  if (comboMatch) {
+    const yi = Number(comboMatch[1])
+    const wan = Number(comboMatch[2])
+    if (Number.isFinite(yi) && Number.isFinite(wan)) {
+      return Math.round(yi * 100_000_000 + wan * 10_000)
+    }
+  }
+
+  // Pure "X億" / "X亿"
+  const yiMatch = cleaned.match(/^([0-9]+(?:\.[0-9]+)?)[億亿]$/)
+  if (yiMatch) {
+    const val = Number(yiMatch[1])
+    return Number.isFinite(val) ? Math.round(val * 100_000_000) : NaN
+  }
+
+  // Pure "X萬" / "X万"
+  const wanMatch = cleaned.match(/^([0-9]+(?:\.[0-9]+)?)[萬万]$/)
+  if (wanMatch) {
+    const val = Number(wanMatch[1])
+    return Number.isFinite(val) ? Math.round(val * 10_000) : NaN
+  }
+
+  const num = Number(cleaned)
+  return Number.isFinite(num) ? Math.round(num) : NaN
+}
+
+/** Splits a single CSV/TSV line respecting double-quoted fields, commas, Chinese commas, and tabs */
+function splitCsvRow(line: string): string[] {
+  const result: string[] = []
+  let current = ''
+  let inQuotes = false
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"'
+        i++
+      } else {
+        inQuotes = !inQuotes
+      }
+      continue
+    }
+    if (!inQuotes && (ch === ',' || ch === '\t' || ch === '，')) {
+      result.push(current.trim())
+      current = ''
+      continue
+    }
+    current += ch
+  }
+  result.push(current.trim())
+  return result
+}
+
+/**
+ * Parses pasted or uploaded CSV / TSV / plain text lines into MemberConfig records for a single club.
+ * Supported row formats (optional 3rd column for serums):
+ *   - "成員名稱, 基礎戰力, 血清數量"
+ *   - "玩家名稱, 110億, 10"
+ *   - "玩家名稱\t110025萬"
  *   - "玩家名稱 12500"
  */
 export function parseSingleClubCsv(rawText: string, clubId: string): CsvParseResult {
-  const lines = rawText
+  const cleanedText = rawText.replace(/^\uFEFF/, '')
+  const lines = cleanedText
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0)
@@ -309,12 +378,13 @@ export function parseSingleClubCsv(rawText: string, clubId: string): CsvParseRes
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
-    // Split by comma, tab, or last whitespace
-    let parts = line.split(/[,\t，]+/).map((p) => p.trim()).filter(Boolean)
+    let parts = splitCsvRow(line).filter((p, idx) => idx < 3 || p.length > 0)
     if (parts.length < 2) {
-      const wsMatch = line.match(/^(.+?)\s+([0-9]+(?:\.[0-9]+)?)$/)
+      const wsMatch = line.match(/^(.+?)\s+([0-9]+(?:\.[0-9]+)?(?:[億亿萬万])?)(?:\s+([0-9]+))?$/)
       if (wsMatch) {
-        parts = [wsMatch[1].trim(), wsMatch[2].trim()]
+        parts = wsMatch[3] !== undefined
+          ? [wsMatch[1].trim(), wsMatch[2].trim(), wsMatch[3].trim()]
+          : [wsMatch[1].trim(), wsMatch[2].trim()]
       }
     }
 
@@ -325,12 +395,11 @@ export function parseSingleClubCsv(rawText: string, clubId: string): CsvParseRes
     }
 
     const name = parts[0]
-    const rawNum = parts[1].replace(/[_\s]/g, '')
-    const parsedPower = Number(rawNum)
+    const parsedPower = parsePowerValue(parts[1])
 
-    // Silently skip obvious header rows like "名稱, 基礎戰力"
+    // Silently skip obvious header rows (Traditional or Simplified)
     if (!Number.isFinite(parsedPower) || parsedPower <= 0) {
-      if (i === 0 && /戰力|power|名稱|name/i.test(line)) {
+      if (i === 0 && /戰力|战力|power|名稱|名称|name|成員|成员/i.test(line)) {
         continue
       }
       skippedLines++
@@ -338,19 +407,29 @@ export function parseSingleClubCsv(rawText: string, clubId: string): CsvParseRes
       continue
     }
 
+    // Ignore 41st+ members for the club
+    if (members.length >= MAX_MEMBERS_PER_CLUB) {
+      continue
+    }
+
+    let serums: number | undefined
+    if (parts[2] !== undefined && parts[2].trim() !== '') {
+      const parsedSerums = Number(parts[2].replace(/[,\s_]/g, ''))
+      if (Number.isFinite(parsedSerums) && parsedSerums >= 0) {
+        serums = Math.floor(parsedSerums)
+      }
+    }
+
     members.push({
       id: `${clubId}-imp-${Date.now()}-${i}`,
       name: name.slice(0, 32),
-      basePower: Math.max(1, Math.round(parsedPower)),
+      basePower: Math.max(1, parsedPower),
+      ...(serums !== undefined ? { serums } : {}),
     })
   }
 
-  if (members.length > MAX_MEMBERS_PER_CLUB) {
-    warnings.push(`匯入人數超過上限 ${MAX_MEMBERS_PER_CLUB} 人，已自動截斷前 ${MAX_MEMBERS_PER_CLUB} 筆。`)
-  }
-
   return {
-    members: members.slice(0, MAX_MEMBERS_PER_CLUB),
+    members,
     skippedLines,
     warnings,
   }
@@ -359,15 +438,21 @@ export function parseSingleClubCsv(rawText: string, clubId: string): CsvParseRes
 export interface MultiClubCsvResult {
   clubsByName: Map<string, MemberConfig[]>
   skippedLines: number
+  ignoredOverflowCount: number
   warnings: string[]
 }
 
 /**
- * Parses 3-column CSV for batch importing across multiple clubs:
- * "社團名稱, 玩家名稱, 基礎戰力"
+ * Parses 4-column (or 3-column) CSV for batch importing across clubs:
+ * "社團名稱, 成員名稱, 基礎戰力, 血清數量"
+ * - Supports Traditional & Simplified Chinese headers and values.
+ * - Supports Chinese combat power units (e.g. "110億" => 11,000,000,000; "110025萬" => 1,100,250,000).
+ * - If a club has < 40 rows, only those members are kept (remaining slots stay empty).
+ * - If a club has > 40 rows, entries from the 41st member onward are ignored.
  */
 export function parseMultiClubCsv(rawText: string): MultiClubCsvResult {
-  const lines = rawText
+  const cleanedText = rawText.replace(/^\uFEFF/, '')
+  const lines = cleanedText
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0)
@@ -375,51 +460,63 @@ export function parseMultiClubCsv(rawText: string): MultiClubCsvResult {
   const clubsByName = new Map<string, MemberConfig[]>()
   const warnings: string[] = []
   let skippedLines = 0
+  let ignoredOverflowCount = 0
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
-    const parts = line.split(/[,\t，]+/).map((p) => p.trim()).filter(Boolean)
-    if (parts.length < 3) {
-      if (i === 0 && /社團|club|戰力|power/i.test(line)) continue
+    const parts = splitCsvRow(line)
+    if (parts.length < 3 || !parts[0] || !parts[1] || !parts[2]) {
+      if (i === 0 && /社團|社团|club|戰力|战力|power|成員|成员/i.test(line)) continue
       skippedLines++
-      warnings.push(`第 ${i + 1} 行欄位不足 3 欄（需為：社團名稱, 玩家名稱, 基礎戰力）`)
+      warnings.push(`第 ${i + 1} 行欄位不足（需為：社團名稱, 成員名稱, 基礎戰力, 血清數量）`)
       continue
     }
 
-    const [clubName, memberName, rawPower] = parts
-    const power = Number(rawPower.replace(/[_\s]/g, ''))
+    const [clubName, memberName, rawPower, rawSerums] = parts
+    const power = parsePowerValue(rawPower)
     if (!Number.isFinite(power) || power <= 0) {
-      if (i === 0 && /戰力|power/i.test(rawPower)) continue
+      if (i === 0 && /戰力|战力|power|基礎|基础/i.test(rawPower)) continue
       skippedLines++
       warnings.push(`第 ${i + 1} 行戰力數值無效：「${rawPower}」`)
       continue
     }
 
     const list = clubsByName.get(clubName) ?? []
-    if (list.length < MAX_MEMBERS_PER_CLUB) {
-      list.push({
-        id: `imp-${Date.now()}-${i}`,
-        name: memberName.slice(0, 32),
-        basePower: Math.max(1, Math.round(power)),
-      })
-      clubsByName.set(clubName, list)
-    } else {
-      warnings.push(`社團「${clubName}」已達 40 人上限，略過第 ${i + 1} 行`)
+    if (list.length >= MAX_MEMBERS_PER_CLUB) {
+      // Directly ignore 41st+ members for the same club
+      ignoredOverflowCount++
+      continue
     }
+
+    let serums: number | undefined
+    if (rawSerums !== undefined && rawSerums.trim() !== '') {
+      const parsedSerums = Number(rawSerums.replace(/[,\s_]/g, ''))
+      if (Number.isFinite(parsedSerums) && parsedSerums >= 0) {
+        serums = Math.floor(parsedSerums)
+      }
+    }
+
+    list.push({
+      id: `imp-${Date.now()}-${i}`,
+      name: memberName.slice(0, 32),
+      basePower: Math.max(1, power),
+      ...(serums !== undefined ? { serums } : {}),
+    })
+    clubsByName.set(clubName, list)
   }
 
-  return { clubsByName, skippedLines, warnings }
+  return { clubsByName, skippedLines, ignoredOverflowCount, warnings }
 }
 
-/** Exports all 20 clubs & members as UTF-8 CSV (社團名稱,玩家名稱,基礎戰力) */
+/** Exports all 20 clubs & members as UTF-8 CSV (社團名稱,成員名稱,基礎戰力,血清數量) */
 export function exportClubsToCsv(clubs: readonly ClubConfig[]): string {
-  const rows = ['社團名稱,玩家名稱,基礎戰力']
+  const rows = ['社團名稱,成員名稱,基礎戰力,血清數量']
   for (const club of clubs) {
     const ranked = rankClubMembers(club.members)
-    for (const { member } of ranked) {
+    for (const { member, serums } of ranked) {
       const safeClub = club.name.replace(/,/g, ' ')
       const safeMember = member.name.replace(/,/g, ' ')
-      rows.push(`${safeClub},${safeMember},${member.basePower}`)
+      rows.push(`${safeClub},${safeMember},${member.basePower},${serums}`)
     }
   }
   return rows.join('\n')

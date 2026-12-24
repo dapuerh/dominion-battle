@@ -31,6 +31,24 @@ export function readFileAsText(file: File): Promise<string> {
   })
 }
 
+/**
+ * Formats numbers for display.
+ * For large combat power values:
+ * - Exact 0.1億 multiples >= 1億 (e.g. 11,000,000,000 => "110億", 10,450,000,000 => "104.5億")
+ * - Other values >= 100,000 (e.g. 1,100,250,000 => "110025萬", 500,000 => "50萬")
+ * - Smaller values (< 100,000) use standard locale grouping (e.g. "22,217")
+ */
 export function formatNumber(n: number): string {
-  return Math.round(n).toLocaleString('zh-TW')
+  const rounded = Math.round(n)
+  const abs = Math.abs(rounded)
+  if (abs >= 100_000_000 && abs % 10_000_000 === 0) {
+    return `${rounded / 100_000_000}億`
+  }
+  if (abs >= 100_000) {
+    if (abs % 10_000 === 0) {
+      return `${rounded / 10_000}萬`
+    }
+    return `${parseFloat((rounded / 10_000).toFixed(2))}萬`
+  }
+  return rounded.toLocaleString('zh-TW')
 }
