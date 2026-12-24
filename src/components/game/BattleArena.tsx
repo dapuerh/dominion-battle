@@ -53,6 +53,7 @@ import { SpecificMemberOrderModal } from './SpecificMemberOrderModal'
 interface BattleArenaProps {
   mode: 'spectate' | 'play'
   onNotify: (msg: string, tone?: 'ok' | 'error') => void
+  onPortraitCompactChange?: (active: boolean) => void
 }
 
 const SPEED_OPTIONS = [1, 2, 5, 10] as const
@@ -72,7 +73,7 @@ const STATUS_LABELS: Record<string, { text: string; color: string }> = {
   dead: { text: '陣亡待復活', color: 'var(--text-muted)' },
 }
 
-export function BattleArena({ mode, onNotify }: BattleArenaProps) {
+export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleArenaProps) {
   const { t } = useT()
   const clubs = useConfigStore((s) => s.clubs)
   const mapTiles = useConfigStore((s) => s.mapTiles)
@@ -129,6 +130,16 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
   } | null>(null)
   const [dismissedDeathKey, setDismissedDeathKey] = useState<string | null>(null)
   const [isMapInteracting, setIsMapInteracting] = useState(false)
+  const [portraitCompactActive, setPortraitCompactActive] = useState(false)
+
+  const isPortraitCompact = isPortrait && portraitCompactActive
+
+  useEffect(() => {
+    onPortraitCompactChange?.(isPortraitCompact)
+    return () => {
+      onPortraitCompactChange?.(false)
+    }
+  }, [isPortraitCompact, onPortraitCompactChange])
 
   useEffect(() => {
     const mq = window.matchMedia('(orientation: portrait), (max-width: 1023px)')
@@ -246,6 +257,7 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
 
   const handleFastForwardToEnd = () => {
     const eng = engineRef.current
+    setPortraitCompactActive(false)
     if (!eng || eng.finished) return
     setRunning(false)
     const remainingTicks = Math.ceil(
@@ -652,28 +664,181 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
       }}
     >
       {/* Top Battle Command & Playback HUD */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            id="btn-sim-play-pause"
-            type="button"
-            disabled={engine?.finished}
-            onClick={() => setRunning((r) => !r)}
-            className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 ${
-              running
-                ? 'bg-[var(--bg-elevated)] text-[var(--accent-gold)] border border-[rgba(214,164,75,0.45)]'
-                : 'bg-[var(--accent-gold)] text-[#12100c] hover:bg-[var(--accent-gold-hover)]'
-            }`}
-          >
-            {running ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 fill-current" />}
-            <span>
-              {running
-                ? t('暫停戰局')
-                : engine && engine.elapsedSeconds > 0
-                  ? t('繼續戰局')
-                  : t('開始模擬')}
-            </span>
-          </button>
+      {isPortraitCompact ? (
+        <div
+          id="battle-portrait-compact-hud"
+          className="flex flex-col gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2"
+        >
+          {/* Row 1: Play/Pause icon + Reset icon + Speed selector + Fast-Forward icon */}
+          <div className="flex items-center gap-2">
+            <button
+              id="btn-sim-play-pause"
+              type="button"
+              disabled={engine?.finished}
+              title={running ? t('暫停戰局') : t('開始模擬')}
+              onClick={() => setRunning((r) => !r)}
+              className={`flex h-8 w-10 items-center justify-center rounded-md transition-colors cursor-pointer disabled:opacity-40 ${
+                running
+                  ? 'bg-[var(--bg-elevated)] text-[var(--accent-gold)] border border-[rgba(214,164,75,0.45)]'
+                  : 'bg-[var(--accent-gold)] text-[#12100c] hover:bg-[var(--accent-gold-hover)]'
+              }`}
+            >
+              {running ? (
+                <Pause className="h-4 w-4" />
+              ) : (
+                <Play className="h-4 w-4 fill-current" />
+              )}
+            </button>
+
+            <button
+              id="btn-sim-reset"
+              type="button"
+              title={t('重置戰局')}
+              onClick={() => resetSimulation(false)}
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+
+            <div className="flex items-center rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] p-0.5 text-xs">
+              {SPEED_OPTIONS.map((sp) => (
+                <button
+                  key={sp}
+                  id={`btn-speed-${sp}x`}
+                  type="button"
+                  onClick={() => setSpeed(sp)}
+                  className={`rounded px-2 py-1 font-num text-xs font-semibold cursor-pointer ${
+                    speed === sp
+                      ? 'bg-[var(--bg-elevated)] text-[var(--accent-gold)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {sp}x
+                </button>
+              ))}
+            </div>
+
+            {!engine?.finished ? (
+              <button
+                id="btn-fast-forward"
+                type="button"
+                title={t('快轉結算並恢復完整介面')}
+                onClick={handleFastForwardToEnd}
+                className="flex h-8 w-9 items-center justify-center rounded-md border border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--accent-gold)] cursor-pointer"
+              >
+                <FastForward className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <button
+                id="btn-open-settlement"
+                type="button"
+                onClick={() => {
+                  setPortraitCompactActive(false)
+                  if (engine) {
+                    setSettlementReport(buildMatchAnalyticsReport(engine))
+                    setSettlementOpen(true)
+                  }
+                }}
+                className="flex h-8 items-center gap-1 rounded-md bg-[var(--accent-gold)] px-2.5 text-xs font-bold text-[#12100c] hover:bg-[var(--accent-gold-hover)] cursor-pointer"
+              >
+                <Trophy className="h-3.5 w-3.5" />
+                <span>{t('結算')}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Row 2: Countdown + Phase Bar + 連地路線 + 外交設定 */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <span
+                id="hud-countdown"
+                className="font-num text-base font-bold tracking-tight text-[var(--text-primary)] shrink-0"
+              >
+                {formatClock(engine?.remainingSeconds ?? rules.matchDurationSeconds)}
+              </span>
+              <div className="min-w-0 flex-1 max-w-[140px]">
+                <div className="truncate text-[10px] mb-1">
+                  <span
+                    className={`font-semibold ${
+                      engine?.phase2Active ? 'text-[var(--status-danger)]' : 'text-[#6ec6e6]'
+                    }`}
+                  >
+                    {engine?.finished
+                      ? t('比賽已結束')
+                      : engine?.phase2Active
+                        ? t('決戰期・大廳解鎖')
+                        : t('保護期・大廳不可攻打')}
+                  </span>
+                </div>
+                <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-canvas)]">
+                  <div
+                    className="h-full transition-all duration-150"
+                    style={{
+                      width: `${elapsedPct}%`,
+                      backgroundColor: engine?.phase2Active ? '#dc654f' : '#d6a44b',
+                    }}
+                  />
+                  <span
+                    className="absolute top-0 bottom-0 w-0.5 bg-white/80"
+                    style={{ left: `${phase2Pct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 text-xs">
+              <label className="flex items-center gap-1 text-[11px] text-[var(--text-secondary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showAdjacency}
+                  onChange={(e) => setShowAdjacency(e.target.checked)}
+                  className="accent-[var(--accent-gold)]"
+                />
+                <span>{t('連地路線')}</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setPortraitCompactActive(false)
+                  setAppMode('setup')
+                }}
+                className="flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent-gold)] cursor-pointer"
+              >
+                <Handshake className="h-3.5 w-3.5" />
+                <span>{t('外交設定')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              id="btn-sim-play-pause"
+              type="button"
+              disabled={engine?.finished}
+              onClick={() => {
+                const nextRunning = !running
+                setRunning(nextRunning)
+                if (isPortrait && nextRunning) {
+                  setPortraitCompactActive(true)
+                }
+              }}
+              className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 ${
+                running
+                  ? 'bg-[var(--bg-elevated)] text-[var(--accent-gold)] border border-[rgba(214,164,75,0.45)]'
+                  : 'bg-[var(--accent-gold)] text-[#12100c] hover:bg-[var(--accent-gold-hover)]'
+              }`}
+            >
+              {running ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 fill-current" />}
+              <span>
+                {running
+                  ? t('暫停戰局')
+                  : engine && engine.elapsedSeconds > 0
+                    ? t('繼續戰局')
+                    : t('開始模擬')}
+              </span>
+            </button>
 
           <button
             id="btn-sim-reset"
@@ -900,6 +1065,7 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
           </button>
         </div>
       </div>
+      )}
 
       {/* Urgent Warning Banner when Our Club Hall is Under Attack */}
       {homeHallAlert && focusClub && (
@@ -1171,13 +1337,13 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
             )}
         </div>
 
-        {/* Right Panel: In Landscape mode, shows BuildingTacticalPanel when any building is clicked; otherwise shows Command Console & Battle Feed. Scrollbar locks while interacting with map! */}
+        {/* Right Panel: In Landscape mode, shows BuildingTacticalPanel when any building is clicked; otherwise shows Command Console & Battle Feed. Scrollbar locks during map touch OR portrait compact simulation until [快轉結算]! */}
         <aside
           id="battle-right-aside"
           className={`${
             isPortrait && buildingPanelOpen ? 'hidden' : 'flex'
           } ${isPortrait ? 'flex-1' : ''} min-h-0 flex-col bg-[var(--bg-surface)] lg:col-span-4 xl:col-span-3 divide-y divide-[var(--border-subtle)] ${
-            isMapInteracting
+            isMapInteracting || isPortraitCompact
               ? 'overflow-hidden touch-none'
               : 'overflow-y-auto overscroll-contain'
           }`}
