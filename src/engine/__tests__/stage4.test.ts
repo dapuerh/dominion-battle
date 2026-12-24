@@ -1987,6 +1987,322 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
     const rosterCleared = engine.getClubMemberTacticalRoster(myClubId)
     expect(rosterCleared.find((m) => m.unitId === topHunter.unitId)?.assignedOrder).toBeNull()
   })
+
+  it('retreats attacking AI when encountering >30% stronger Neutral/Hostile AI if road home exists, or keeps attacking when no road exists', () => {
+    const tiles = createDefaultMapTiles()
+    const clubs = generateClubsPreset('balanced', 404, 6)
+    const rules = createDefaultRules()
+    const focusId = clubs[0].id
+    const hostileId = clubs[1].id
+    const diplomacy = {
+      focusClubId: focusId,
+      relations: { [hostileId]: 'hostile' as const },
+    }
+
+    const engine = new SimulationEngine(clubs, tiles, rules, { aiEnabled: false, diplomacy })
+    const fHall = engine.clubs[focusId].homeHallId
+    const targetB = engine.graph.neighborsById[fHall].find(
+      (id) => engine.buildings[id].type !== 'club_hall',
+    )!
+    engine.buildings[targetB].ownerClubId = hostileId
+    engine.clubs[hostileId].ownedBuildingIds.add(targetB)
+
+    // Sub-case A: Attacking AI has adjacent own building (fHall) & meets >30% stronger enemy (13,500 vs 10,000) -> retreats to fHall!
+    const attacker = Object.values(engine.units).find((u) => u.clubId === focusId)!
+    const strongerEnemy = Object.values(engine.units).find((u) => u.clubId === hostileId)!
+    attacker.currentBuildingId = targetB
+    attacker.lastOwnedBuildingId = fHall
+    attacker.basePower = 10000
+    attacker.stamina = 100
+    attacker.status = 'idle'
+
+    strongerEnemy.currentBuildingId = targetB
+    strongerEnemy.basePower = 13500 // +35% > 30%
+    strongerEnemy.stamina = 100
+    strongerEnemy.status = 'idle'
+
+    engine.aiEnabled = true
+    engine.stepTicks(10)
+    expect(
+      attacker.targetBuildingId === fHall || attacker.currentBuildingId === fHall,
+    ).toBe(true)
+
+    // Sub-case B: Attacking AI has NO adjacent own building around targetB2 -> stays and continues attacking!
+    const engine2 = new SimulationEngine(clubs, tiles, rules, { aiEnabled: false, diplomacy })
+    const farB = engine2.buildingOrder.find(
+      (id) =>
+        engine2.buildings[id].type !== 'club_hall' &&
+        !(engine2.graph.neighborsById[id] ?? []).includes(engine2.clubs[focusId].homeHallId) &&
+        id !== engine2.clubs[focusId].homeHallId,
+    )!
+    engine2.buildings[farB].ownerClubId = hostileId
+    engine2.clubs[hostileId].ownedBuildingIds.add(farB)
+
+    const trappedAttacker = Object.values(engine2.units).find((u) => u.clubId === focusId)!
+    const farEnemy = Object.values(engine2.units).find((u) => u.clubId === hostileId)!
+    trappedAttacker.currentBuildingId = farB
+    trappedAttacker.basePower = 10000
+    trappedAttacker.stamina = 100
+    trappedAttacker.status = 'idle'
+
+    farEnemy.currentBuildingId = farB
+    farEnemy.basePower = 13500
+    farEnemy.stamina = 100
+    farEnemy.status = 'idle'
+
+    engine2.aiEnabled = true
+    engine2.stepTicks(10)
+    // Must stay at farB (either in_pvp / dead from fighting / idle at farB) and NOT retreat elsewhere
+    expect(trappedAttacker.currentBuildingId).toBe(farB)
+    expect(trappedAttacker.targetBuildingId).toBeNull()
+  })
+
+  it('handles Club Hall [集中進攻] Ally AI override: retreat if road exists, [重生] if trapped with charges, else fight Neutral/Hostile first then Allies', () => {
+    const tiles = createDefaultMapTiles()
+    const clubs = generateClubsPreset('balanced', 505, 6)
+    const rules = createDefaultRules()
+    const focusId = clubs[0].id
+    const allyId = clubs[1].id
+    const hostileId = clubs[2].id
+    const diplomacy = {
+      focusClubId: focusId,
+      relations: {
+        [allyId]: 'ally' as const,
+        [hostileId]: 'hostile' as const,
+      },
+    }
+
+    // Helper to build a Phase-2 engine with Focus Club issuing [集中進攻] on hostile's Club Hall
+    const makeHallScenario = () => {
+      const eng = new SimulationEngine(clubs, tiles, rules, { aiEnabled: false, diplomacy })
+      eng.elapsedSeconds = 610
+      eng.phase2Active = true
+      const targetHallId = eng.clubs[hostileId].homeHallId
+      // Move all hostile units away from targetHallId initially
+      for (const u of Object.values(eng.units)) {
+        if (u.clubId === hostileId) {
+          u.status = 'dead'
+          u.respawnRemainingSeconds = 0
+          u.freeRespawnsUsed = rules.freeRespawnLimit
+          u.serums = 0
+        }
+      }
+      // Set Focus Club [集中進攻] on targetHallId directly
+      eng.concentratedOrderByClub.set(focusId, {
+        kind: 'attack',
+        targetBuildingId: targetHallId,
+      })
+      // Put 3 Focus units (total 30,000) inside targetHallId following [集中進攻]
+      const fUnits = Object.values(eng.units).filter((u) => u.clubId === focusId)
+      for (let i = 0; i < 3; i++) {
+        const u = fUnits[i]
+        u.currentBuildingId = targetHallId
+        u.status = 'idle'
+        u.basePower = 10000
+        u.stamina = 100
+        eng.unitTacticalOrders.set(u.id, {
+          kind: 'attack',
+          targetBuildingId: targetHallId,
+          roleBucket: u.role === 'normal' ? 'member' : u.role,
+          concentrated: true,
+        })
+      }
+      const aUnits = Object.values(eng.units).filter((u) => u.clubId === allyId)
+      const hUnits = Object.values(eng.units).filter((u) => u.clubId === hostileId)
+      return { eng, targetHallId, fUnits, aUnits, hUnits }
+    }
+
+    // Sub-case A: Ally AI has an adjacent own building -> retreats to own building!
+    {
+      const { eng, targetHallId, aUnits } = makeHallScenario()
+      const adjB = eng.graph.neighborsById[targetHallId].find(
+        (id) => eng.buildings[id].type !== 'club_hall',
+      )!
+      eng.buildings[adjB].ownerClubId = allyId
+      eng.clubs[allyId].ownedBuildingIds.add(adjB)
+
+      const allyUnit = aUnits[0]
+      allyUnit.currentBuildingId = targetHallId
+      allyUnit.lastOwnedBuildingId = adjB
+      allyUnit.basePower = 8000
+      allyUnit.stamina = 100
+      allyUnit.status = 'idle'
+
+      eng.aiEnabled = true
+      eng.stepTicks(10)
+      expect(
+        allyUnit.targetBuildingId === adjB || allyUnit.currentBuildingId === adjB,
+      ).toBe(true)
+    }
+
+    // Sub-case B: Ally AI has NO adjacent own building & still has [重生] left -> uses [重生] (dead)!
+    {
+      const { eng, targetHallId, aUnits } = makeHallScenario()
+      const allyUnit = aUnits[0]
+      allyUnit.currentBuildingId = targetHallId
+      allyUnit.basePower = 8000
+      allyUnit.stamina = 100
+      allyUnit.status = 'idle'
+      allyUnit.serums = 0
+      allyUnit.freeRespawnsUsed = 0
+
+      eng.aiEnabled = true
+      eng.stepTicks(10)
+      expect(allyUnit.status).toBe('dead')
+      expect(allyUnit.respawnRemainingSeconds).toBeGreaterThan(0)
+    }
+
+    // Sub-case C1: Trapped Ally AI with [重生] exhausted & Neutral/Hostile present -> fights Neutral/Hostile first!
+    {
+      const { eng, targetHallId, aUnits, hUnits } = makeHallScenario()
+      const allyUnit = aUnits[0]
+      allyUnit.currentBuildingId = targetHallId
+      allyUnit.basePower = 8000
+      allyUnit.stamina = 100
+      allyUnit.status = 'idle'
+      allyUnit.serums = 0
+      allyUnit.freeRespawnsUsed = rules.freeRespawnLimit // Exhausted!
+
+      const hostileUnit = hUnits[0]
+      hostileUnit.currentBuildingId = targetHallId
+      hostileUnit.status = 'idle'
+      hostileUnit.basePower = 9000
+      hostileUnit.stamina = 100
+
+      eng.stepOneTick()
+      // Only Neutral/Hostile PvP should occur (no Ally-vs-Focus duel while Hostile is present!)
+      const activeDuels = Object.values(eng.duels)
+      expect(activeDuels.length).toBeGreaterThan(0)
+      for (const d of activeDuels) {
+        const clubA = eng.units[d.unitAId].clubId
+        const clubB = eng.units[d.unitBId].clubId
+        expect(clubA === hostileId || clubB === hostileId).toBe(true)
+      }
+    }
+
+    // Sub-case C2: Trapped Ally AI with [重生] exhausted & NO Neutral/Hostile present -> fights Allied (Focus) member!
+    {
+      const { eng, targetHallId, aUnits } = makeHallScenario()
+      const allyUnit = aUnits[0]
+      allyUnit.currentBuildingId = targetHallId
+      allyUnit.basePower = 8000
+      allyUnit.stamina = 100
+      allyUnit.status = 'idle'
+      allyUnit.serums = 0
+      allyUnit.freeRespawnsUsed = rules.freeRespawnLimit // Exhausted!
+
+      eng.stepOneTick()
+      expect(allyUnit.status).toBe('in_pvp')
+      expect(allyUnit.duelId).not.toBeNull()
+      const duel = eng.duels[allyUnit.duelId!]
+      const opponentId = duel.unitAId === allyUnit.id ? duel.unitBId : duel.unitAId
+      expect(eng.units[opponentId].clubId).toBe(focusId)
+    }
+  })
+
+  it('keeps manually assigned specific members immune to [集中進攻], [集中回防], and both Valhalla route directives', () => {
+    const tiles = createDefaultMapTiles()
+    const clubs = generateClubsPreset('balanced', 606, 12)
+    const rules = createDefaultRules()
+    const focusId = clubs[0].id
+    const hostileId = clubs[1].id
+    const diplomacy = {
+      focusClubId: focusId,
+      relations: { [hostileId]: 'hostile' as const },
+    }
+
+    const engine = new SimulationEngine(clubs, tiles, rules, { aiEnabled: false, diplomacy })
+    const myHallId = engine.clubs[focusId].homeHallId
+    const adjTargets = engine.graph.neighborsById[myHallId].filter(
+      (id) => engine.buildings[id].type !== 'club_hall',
+    )
+    expect(adjTargets.length).toBeGreaterThanOrEqual(2)
+    const manualAtkTarget = adjTargets[0]
+    const otherAtkTarget = adjTargets[1]
+
+    const roster = engine.getClubMemberTacticalRoster(focusId)
+    const pinnedAttacker = roster[0] // Hunter #1
+    const pinnedDefender = roster[1] // Hunter #2
+
+    // Manually assign specific attack & defense orders
+    expect(
+      engine.dispatchCommand({
+        type: 'ASSIGN_UNIT_TACTICAL_ORDER',
+        clubId: focusId,
+        unitId: pinnedAttacker.unitId,
+        buildingId: manualAtkTarget,
+        kind: 'attack',
+      }).ok,
+    ).toBe(true)
+    expect(
+      engine.dispatchCommand({
+        type: 'ASSIGN_UNIT_TACTICAL_ORDER',
+        clubId: focusId,
+        unitId: pinnedDefender.unitId,
+        buildingId: myHallId,
+        kind: 'defense',
+      }).ok,
+    ).toBe(true)
+
+    const assertPinnedIntact = () => {
+      const atkOrd = engine.unitTacticalOrders.get(pinnedAttacker.unitId)
+      const defOrd = engine.unitTacticalOrders.get(pinnedDefender.unitId)
+      expect(atkOrd?.manualSpecific).toBe(true)
+      expect(atkOrd?.kind).toBe('attack')
+      expect(atkOrd?.targetBuildingId).toBe(manualAtkTarget)
+      expect(defOrd?.manualSpecific).toBe(true)
+      expect(defOrd?.kind).toBe('defense')
+      expect(defOrd?.targetBuildingId).toBe(myHallId)
+    }
+
+    assertPinnedIntact()
+
+    // 1. [集中進攻] on another building -> pinned members remain completely untouched!
+    expect(
+      engine.dispatchCommand({
+        type: 'ISSUE_TACTICAL_ORDER',
+        clubId: focusId,
+        buildingId: otherAtkTarget,
+        kind: 'attack',
+        role: 'concentrated',
+      }).ok,
+    ).toBe(true)
+    assertPinnedIntact()
+
+    // 2. [集中回防] on myHallId -> pinned attacker & defender remain completely untouched!
+    expect(
+      engine.dispatchCommand({
+        type: 'ISSUE_TACTICAL_ORDER',
+        clubId: focusId,
+        buildingId: myHallId,
+        kind: 'defense',
+        role: 'concentrated',
+      }).ok,
+    ).toBe(true)
+    assertPinnedIntact()
+
+    // 3. [以建築物總量最少的路線進攻英靈殿] -> pinned members remain completely untouched!
+    expect(
+      engine.dispatchCommand({
+        type: 'SET_VALHALLA_SHORTEST_ROUTE',
+        clubId: focusId,
+        enabled: true,
+        mode: 'min_buildings',
+      }).ok,
+    ).toBe(true)
+    assertPinnedIntact()
+
+    // 4. [以建築物總血量最低的路線進攻英靈殿] -> pinned members remain completely untouched!
+    expect(
+      engine.dispatchCommand({
+        type: 'SET_VALHALLA_SHORTEST_ROUTE',
+        clubId: focusId,
+        enabled: true,
+        mode: 'min_hp',
+      }).ok,
+    ).toBe(true)
+    assertPinnedIntact()
+  })
 })
 
 

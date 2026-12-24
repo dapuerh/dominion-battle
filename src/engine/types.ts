@@ -176,6 +176,8 @@ export interface UnitTacticalOrder {
   targetBuildingId: string
   roleBucket: 'hunter' | 'breaker' | 'bulwark' | 'member'
   concentrated: boolean
+  /** True when explicitly assigned via [指定成員進攻]/[指定成員駐守]; unaffected by mass directives */
+  manualSpecific?: boolean
 }
 
 export interface BuildingTacticalOrderSummary {

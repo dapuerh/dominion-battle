@@ -13,6 +13,7 @@ import type {
   GameCommand,
   GameRulesConfig,
   MemberRole,
+  TacticalOrderKind,
   UnitTacticalOrder,
   YieldedBuildingOrder,
 } from './types'
@@ -94,6 +95,8 @@ export interface AiContext {
   >
   /** Explicit per-unit tactical follow directives (single role or 75% concentrated attack/defense) */
   unitTacticalOrders: ReadonlyMap<string, UnitTacticalOrder>
+  /** Active concentrated attack/defense directive per club */
+  concentratedOrderByClub?: ReadonlyMap<string, { kind: TacticalOrderKind; targetBuildingId: string }>
   /** Precomputed shortest building route plans keyed by `${clubId}:${targetBuildingId}` */
   tacticalRouteByKey: Record<
     string,
@@ -233,6 +236,86 @@ function countClubUnitsAtOrHeadingTo(
     if (u.status === 'moving' && u.clubId === clubId) count++
   }
   return count
+}
+
+/**
+ * Finds a directly adjacent building owned by `club` (not yielded away) to retreat to.
+ * Prefers `lastOwnedBuildingId`, then connected-to-spawn buildings closest to `homeHallId`.
+ * Returns null if there is NO adjacent own building around `unit.currentBuildingId`.
+ */
+function findAdjacentOwnRetreatTarget(
+  unit: AiUnitView,
+  club: AiClubView,
+  ctx: AiContext,
+  connectedFromSpawn: ReadonlySet<string>,
+): string | null {
+  const neighbors = ctx.graph.neighborsById[unit.currentBuildingId] ?? []
+  const adjOwn = neighbors.filter(
+    (id) =>
+      id !== unit.currentBuildingId &&
+      club.ownedBuildingIds.has(id) &&
+      ctx.yieldedBuildings.get(id)?.fromClubId !== club.id,
+  )
+  if (adjOwn.length === 0) return null
+
+  const hallDistMap = ctx.clubHallDistById[club.id] ?? {}
+  if (unit.lastOwnedBuildingId && adjOwn.includes(unit.lastOwnedBuildingId)) {
+    return unit.lastOwnedBuildingId
+  }
+
+  let bestId = adjOwn[0]
+  let bestScore = Infinity
+  for (const id of adjOwn) {
+    const connectedPenalty = connectedFromSpawn.has(id) ? 0 : 100
+    const dist = hallDistMap[id] ?? 99
+    const score = connectedPenalty + dist
+    if (score < bestScore) {
+      bestScore = score
+      bestId = id
+    }
+  }
+  return bestId
+}
+
+/**
+ * Returns true iff `unit` is an Ally AI player at an enemy/neutral Club Hall where Focus Club
+ * has an active [集中進攻] directive AND Focus Club's member count AND total real-time effective
+ * power at that Club Hall BOTH exceed the Ally AI's member count and total real-time effective power.
+ */
+function isClubHallConcentratedAllyOutnumbered(
+  unit: AiUnitView,
+  currentB: AiBuildingView,
+  ctx: AiContext,
+): boolean {
+  if (currentB.type !== 'club_hall') return false
+  const focusClubId = ctx.diplomacy?.focusClubId
+  if (!focusClubId || unit.clubId === focusClubId) return false
+  if (!areClubsAllied(unit.clubId, focusClubId, ctx.diplomacy)) return false
+
+  const conc = ctx.concentratedOrderByClub?.get(focusClubId)
+  if (!conc || conc.kind !== 'attack' || conc.targetBuildingId !== currentB.id) {
+    return false
+  }
+
+  const presentHere = ctx.unitsByBuilding[currentB.id] ?? []
+  let focusCount = 0
+  let focusEffPower = 0
+  let allyCount = 0
+  let allyEffPower = 0
+
+  for (const u of presentHere) {
+    if (u.status === 'dead' || u.status === 'moving') continue
+    const ep = calcEffectivePower(u.basePower, u.stamina, ctx.rules.initialStamina)
+    if (u.clubId === focusClubId) {
+      focusCount++
+      focusEffPower += ep
+    } else if (areClubsAllied(u.clubId, focusClubId, ctx.diplomacy)) {
+      allyCount++
+      allyEffPower += ep
+    }
+  }
+
+  return focusCount > allyCount && focusEffPower > allyEffPower
 }
 
 /**
@@ -602,17 +685,43 @@ export function decideAiCommandForUnit(
   const shouldUseLowStaminaRespawn =
     unit.stamina < 65 && canRespawn && unit.status === 'idle'
 
-  // (1) >40% Effective Power Gap Retreat:
-  // When facing an enemy AI whose effective power exceeds ours by >40% (|A-B|/max(A,B) > 0.4),
-  // the weaker AI retreats toward its own Club Spawn to the previous own occupied building;
-  // if ALL roads back to spawn are cut off -> breaks out toward spawn (or low-stamina <65 respawn).
+  // (0) Club Hall [集中進攻] Ally AI Override:
+  // When Focus Club has active [集中進攻] on a Club Hall AND Focus Club's member count + total
+  // real-time effective power at that Club Hall exceed the Ally AI's count + total real-time power:
+  // - Retreat to an adjacent own building if a road exists.
+  // - If no road around to return: use [重生] skill if free charges remain;
+  //   if [重生] charges are exhausted, stay at that Club Hall (PvP pairs Neutral/Hostile first, else Allies).
+  if (isClubHallConcentratedAllyOutnumbered(unit, currentB, ctx)) {
+    const adjOwnRetreatId = findAdjacentOwnRetreatTarget(unit, club, ctx, connectedFromSpawn)
+    if (adjOwnRetreatId) {
+      return {
+        type: 'MOVE_UNIT',
+        unitId: unit.id,
+        targetBuildingId: adjOwnRetreatId,
+      }
+    }
+    if (unit.freeRespawnsUsed < ctx.rules.freeRespawnLimit) {
+      return { type: 'MANUAL_RESPAWN', unitId: unit.id }
+    }
+    // [重生] exhausted -> stay at this Club Hall to fight (Neutral/Hostile first, else Allies)
+    return null
+  }
+
+  // (1) Power-Gap Retreat:
+  // (1a) When attacking a non-owned building or Club Hall (!atOwnBuilding):
+  //      If encountering a Neutral/Hostile AI with real-time power > 30% higher than ours,
+  //      automatically retreat to an adjacent own building; if no road around to return, continue attacking!
+  // (1b) When standing at an own building (atOwnBuilding):
+  //      Keep >40% power-gap retreat toward own Club Spawn (or cut-off breakout).
   if (!isManuallyDefendingHere && unit.currentBuildingId !== club.homeHallId) {
     const presentHere = ctx.unitsByBuilding[currentB.id] ?? []
     const inboundHere = ctx.inboundUnitsByBuilding[currentB.id] ?? []
+    let strongestPresentEnemyPower = 0
     let strongestEnemyPower = 0
     for (const u of presentHere) {
       if (u.status === 'dead' || areClubsAllied(u.clubId, club.id, ctx.diplomacy)) continue
       const ep = calcEffectivePower(u.basePower, u.stamina, ctx.rules.initialStamina)
+      if (ep > strongestPresentEnemyPower) strongestPresentEnemyPower = ep
       if (ep > strongestEnemyPower) strongestEnemyPower = ep
     }
     for (const u of inboundHere) {
@@ -621,43 +730,63 @@ export function decideAiCommandForUnit(
       if (ep > strongestEnemyPower) strongestEnemyPower = ep
     }
 
-    const powerGapRatio =
-      strongestEnemyPower > myEffPower && strongestEnemyPower > 0
-        ? (strongestEnemyPower - myEffPower) / strongestEnemyPower
-        : 0
-
-    if (powerGapRatio > 0.4) {
-      const retreatToHomeId = findConnectedOwnRetreatTarget(
-        unit,
-        club,
-        ctx,
-        connectedFromSpawn,
-      )
-      if (retreatToHomeId) {
-        return {
-          type: 'MOVE_UNIT',
-          unitId: unit.id,
-          targetBuildingId: retreatToHomeId,
+    if (!atOwnBuilding) {
+      if (strongestPresentEnemyPower > myEffPower * 1.3) {
+        const adjOwnRetreatId = findAdjacentOwnRetreatTarget(
+          unit,
+          club,
+          ctx,
+          connectedFromSpawn,
+        )
+        if (adjOwnRetreatId) {
+          return {
+            type: 'MOVE_UNIT',
+            unitId: unit.id,
+            targetBuildingId: adjOwnRetreatId,
+          }
         }
-      }
-      // All roads back to own Club Spawn are cut off -> minority stamina < 65 respawn, else breakout!
-      if (shouldUseLowStaminaRespawn) {
-        return { type: 'MANUAL_RESPAWN', unitId: unit.id }
-      }
-      const breakoutStep = findBestBreakoutMoveTowardHomeHall(
-        unit,
-        club,
-        ctx,
-        connectedFromSpawn,
-      )
-      if (breakoutStep === 'SIEGE_HERE') {
+        // No road around to return -> continue attacking this building or Club Hall!
         return null
       }
-      if (breakoutStep) {
-        return {
-          type: 'MOVE_UNIT',
-          unitId: unit.id,
-          targetBuildingId: breakoutStep,
+    } else {
+      const powerGapRatio =
+        strongestEnemyPower > myEffPower && strongestEnemyPower > 0
+          ? (strongestEnemyPower - myEffPower) / strongestEnemyPower
+          : 0
+
+      if (powerGapRatio > 0.4) {
+        const retreatToHomeId = findConnectedOwnRetreatTarget(
+          unit,
+          club,
+          ctx,
+          connectedFromSpawn,
+        )
+        if (retreatToHomeId) {
+          return {
+            type: 'MOVE_UNIT',
+            unitId: unit.id,
+            targetBuildingId: retreatToHomeId,
+          }
+        }
+        // All roads back to own Club Spawn are cut off -> minority stamina < 65 respawn, else breakout!
+        if (shouldUseLowStaminaRespawn) {
+          return { type: 'MANUAL_RESPAWN', unitId: unit.id }
+        }
+        const breakoutStep = findBestBreakoutMoveTowardHomeHall(
+          unit,
+          club,
+          ctx,
+          connectedFromSpawn,
+        )
+        if (breakoutStep === 'SIEGE_HERE') {
+          return null
+        }
+        if (breakoutStep) {
+          return {
+            type: 'MOVE_UNIT',
+            unitId: unit.id,
+            targetBuildingId: breakoutStep,
+          }
         }
       }
     }
@@ -1034,8 +1163,10 @@ export function decideAiCommandForUnit(
   }
 
   const valhallaRushPlan = ctx.valhallaShortestRouteByClub[club.id] ?? null
-  // Exactly 75% of AI units follow [優先以最少建築物路線進攻英靈殿] (rank 1,2,3 follow; 4 normal; 5,6,7 follow; 8 normal...)
-  const followsValhallaRush = Boolean(valhallaRushPlan && unit.rankInClub % 4 !== 0)
+  // Exactly 75% of AI units follow Valhalla route directives (manually assigned specific members are immune!)
+  const followsValhallaRush = Boolean(
+    valhallaRushPlan && !tacticalOrder?.manualSpecific && unit.rankInClub % 4 !== 0,
+  )
 
   // ===== HIGH-RANK ACE PRIORITY DEFENSE =====
   // When owned buildings are attacked or have hostile/neutral enemies inbound,

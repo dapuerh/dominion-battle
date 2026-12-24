@@ -1386,10 +1386,12 @@ export class SimulationEngine {
     clubId: string,
     buildingId?: string,
     kind?: TacticalOrderKind,
+    preserveManualSpecific = false,
   ): void {
     for (const [uId, ord] of Array.from(this.unitTacticalOrders.entries())) {
       const u = this.units[uId]
       if (!u || u.clubId !== clubId) continue
+      if (preserveManualSpecific && ord.manualSpecific) continue
       if (buildingId && ord.targetBuildingId !== buildingId) continue
       if (kind && ord.kind !== kind) continue
       this.unitTacticalOrders.delete(uId)
@@ -1696,7 +1698,7 @@ export class SimulationEngine {
           return { ok: false, reason: '本社團已佔領英靈殿，無須啟用此指令' }
         }
         // Supersede any prior tactical follow orders or other Valhalla route mode
-        this.clearClubTacticalOrders(cmd.clubId)
+        this.clearClubTacticalOrders(cmd.clubId, undefined, undefined, true)
         this.valhallaShortestRouteOrderClubIds.add(cmd.clubId)
         this.valhallaRouteModeByClub.set(cmd.clubId, mode)
 
@@ -2337,16 +2339,22 @@ export class SimulationEngine {
     const actionLabel = kind === 'attack' ? '進攻' : '回防'
 
     if (role === 'concentrated') {
-      // Supersede ALL prior tactical follow directives for this club!
-      this.clearClubTacticalOrders(clubId)
+      // Supersede prior non-manual tactical follow directives, preserving manually assigned specific members!
+      this.clearClubTacticalOrders(clubId, undefined, undefined, true)
       this.valhallaShortestRouteOrderClubIds.delete(clubId)
       this.valhallaRouteModeByClub.delete(clubId)
 
-      const targetCount = Math.max(1, Math.round(aiUnits.length * 0.75))
-      const hunters = aiUnits.filter((u) => u.role === 'hunter')
-      const breakers = aiUnits.filter((u) => u.role === 'breaker')
-      const bulwarks = aiUnits.filter((u) => u.role === 'bulwark')
-      const normals = aiUnits.filter((u) => u.role === 'normal')
+      const eligibleAiUnits = aiUnits.filter(
+        (u) => !this.unitTacticalOrders.get(u.id)?.manualSpecific,
+      )
+      const targetCount = Math.min(
+        eligibleAiUnits.length,
+        Math.max(1, Math.round(aiUnits.length * 0.75)),
+      )
+      const hunters = eligibleAiUnits.filter((u) => u.role === 'hunter')
+      const breakers = eligibleAiUnits.filter((u) => u.role === 'breaker')
+      const bulwarks = eligibleAiUnits.filter((u) => u.role === 'bulwark')
+      const normals = eligibleAiUnits.filter((u) => u.role === 'normal')
 
       const selected: UnitRuntimeState[] = []
       const pickedIds = new Set<string>()
@@ -2356,13 +2364,13 @@ export class SimulationEngine {
         selected.push(u)
       }
 
-      // Guarantee BOTH hunters and BOTH breakers are included in the 75% squad!
+      // Guarantee BOTH hunters and BOTH breakers (if not manually assigned) are included in the 75% squad!
       for (const h of hunters.slice(0, 2)) pick(h)
       for (const br of breakers.slice(0, 2)) pick(br)
       for (const bw of bulwarks.slice(0, 1)) pick(bw)
       for (const nm of normals) pick(nm)
       // Fallback if club has extra non-normal slots
-      for (const u of aiUnits) pick(u)
+      for (const u of eligibleAiUnits) pick(u)
 
       let dispatched = 0
       for (const u of selected) {
@@ -2544,6 +2552,7 @@ export class SimulationEngine {
       targetBuildingId: buildingId,
       roleBucket,
       concentrated: false,
+      manualSpecific: true,
     }
 
     this.unitTacticalOrders.set(unit.id, order)
@@ -2777,6 +2786,7 @@ export class SimulationEngine {
       yieldedBuildings: this.yieldedBuildings,
       valhallaShortestRouteByClub,
       unitTacticalOrders: this.unitTacticalOrders,
+      concentratedOrderByClub: this.concentratedOrderByClub,
       tacticalRouteByKey,
       rng: this.rng,
     }
@@ -2888,6 +2898,65 @@ export class SimulationEngine {
         ),
       )
 
+      // Check Club Hall [集中進攻] Ally AI override:
+      // If Focus Club has active [集中進攻] on this Club Hall AND Focus count & total real-time power
+      // exceed Ally AI count & total real-time power here:
+      // - Trapped Ally AI (no adjacent own building) with [重生] left stops sieging so AI can [重生].
+      // - Trapped Ally AI with [重生] exhausted stays and fights Neutral/Hostile first, else Allies!
+      const trappedExhaustedAllyIds = new Set<string>()
+      const trappedRespawnAllyIds = new Set<string>()
+      const focusClubId = this.diplomacy?.focusClubId ?? null
+      const focusConc = focusClubId ? this.concentratedOrderByClub.get(focusClubId) : undefined
+      if (
+        building.type === 'club_hall' &&
+        focusClubId &&
+        focusConc &&
+        focusConc.kind === 'attack' &&
+        focusConc.targetBuildingId === bId
+      ) {
+        let focusCount = 0
+        let focusEffPower = 0
+        let allyCount = 0
+        let allyEffPower = 0
+        for (const u of occupants) {
+          if (u.status === 'dead' || u.status === 'moving') continue
+          const ep = calcEffectivePower(u.basePower, u.stamina, this.rules.initialStamina)
+          if (u.clubId === focusClubId) {
+            focusCount++
+            focusEffPower += ep
+          } else if (areClubsAllied(u.clubId, focusClubId, this.diplomacy)) {
+            allyCount++
+            allyEffPower += ep
+          }
+        }
+        if (allyCount > 0 && focusCount > allyCount && focusEffPower > allyEffPower) {
+          const adjNeighbors = this.graph.neighborsById[bId] ?? []
+          for (const u of occupants) {
+            if (u.status === 'dead' || u.status === 'moving') continue
+            if (u.clubId === focusClubId || !areClubsAllied(u.clubId, focusClubId, this.diplomacy)) {
+              continue
+            }
+            const uClub = this.clubs[u.clubId]
+            if (!uClub) continue
+            const hasAdjOwn = adjNeighbors.some(
+              (nb) => uClub.ownedBuildingIds.has(nb) && !this.isYieldedFromClub(nb, uClub.id),
+            )
+            if (!hasAdjOwn) {
+              if (u.freeRespawnsUsed < this.rules.freeRespawnLimit) {
+                // Ensure AI can execute [重生] (MANUAL_RESPAWN) cleanly instead of being locked in siege
+                trappedRespawnAllyIds.add(u.id)
+                if (u.status === 'sieging') {
+                  u.status = 'idle'
+                  u.siegeTimer = 0
+                }
+              } else {
+                trappedExhaustedAllyIds.add(u.id)
+              }
+            }
+          }
+        }
+      }
+
       let hasNonAlliedPair = false
       for (let i = 0; i < clubsPresent.length && !hasNonAlliedPair; i++) {
         for (let j = i + 1; j < clubsPresent.length; j++) {
@@ -2898,7 +2967,59 @@ export class SimulationEngine {
         }
       }
 
-      if (hasNonAlliedPair) {
+      const hasTrappedAllyFallbackPvp =
+        !hasNonAlliedPair &&
+        trappedExhaustedAllyIds.size > 0 &&
+        clubsPresent.length >= 2
+
+      if (hasNonAlliedPair || hasTrappedAllyFallbackPvp) {
+        // Immediate >30% power-gap retreat check for attacking AI units (!atOwnBuilding)
+        // before PvP locks them in, so 10-slice AI timing never prevents the retreat rule!
+        if (this.aiEnabled && hasNonAlliedPair) {
+          const adjNeighbors = this.graph.neighborsById[bId] ?? []
+          for (const u of occupants) {
+            if (u.id === this.controlledUnitId) continue
+            if (u.status !== 'idle' && u.status !== 'sieging') continue
+            const uClub = this.clubs[u.clubId]
+            if (!uClub || uClub.eliminated) continue
+            // Only applies when attacking a non-owned building or Club Hall (!atOwnBuilding)
+            if (uClub.ownedBuildingIds.has(bId)) continue
+
+            const myEp = calcEffectivePower(u.basePower, u.stamina, this.rules.initialStamina)
+            let strongestEnemyEp = 0
+            for (const other of occupants) {
+              if (other.status === 'dead' || other.status === 'moving') continue
+              if (areClubsAllied(u.clubId, other.clubId, this.diplomacy)) continue
+              const ep = calcEffectivePower(
+                other.basePower,
+                other.stamina,
+                this.rules.initialStamina,
+              )
+              if (ep > strongestEnemyEp) strongestEnemyEp = ep
+            }
+
+            if (strongestEnemyEp > myEp * 1.3) {
+              const adjOwn = adjNeighbors.filter(
+                (nb) =>
+                  nb !== bId &&
+                  uClub.ownedBuildingIds.has(nb) &&
+                  !this.isYieldedFromClub(nb, uClub.id),
+              )
+              if (adjOwn.length > 0) {
+                const retreatId =
+                  u.lastOwnedBuildingId && adjOwn.includes(u.lastOwnedBuildingId)
+                    ? u.lastOwnedBuildingId
+                    : adjOwn[0]
+                this.dispatchCommand({
+                  type: 'MOVE_UNIT',
+                  unitId: u.id,
+                  targetBuildingId: retreatId,
+                })
+              }
+            }
+          }
+        }
+
         // PvP takes strict priority over Siege
         const freeForPvp: UnitRuntimeState[] = []
         for (const u of occupants) {
@@ -2920,8 +3041,17 @@ export class SimulationEngine {
             for (let j = i + 1; j < shuffled.length; j++) {
               const b = shuffled[j]
               if (used.has(b.id)) continue
-              // Allied units NEVER fight each other in PvP!
-              if (areClubsAllied(a.clubId, b.clubId, this.diplomacy)) continue
+              if (a.clubId === b.clubId) continue
+
+              if (hasNonAlliedPair) {
+                // Priority 1: Always pair Neutral/Hostile enemies first!
+                if (areClubsAllied(a.clubId, b.clubId, this.diplomacy)) continue
+              } else {
+                // Priority 2 (no Neutral/Hostile present): Trapped exhausted Ally fights other Allies!
+                if (!trappedExhaustedAllyIds.has(a.id) && !trappedExhaustedAllyIds.has(b.id)) {
+                  continue
+                }
+              }
 
               used.add(a.id)
               used.add(b.id)
@@ -2977,7 +3107,7 @@ export class SimulationEngine {
       for (const u of occupants) {
         const club = this.clubs[u.clubId]
         if (!club || club.eliminated) continue
-        if (!this.canUnitSiegeBuilding(u, building)) {
+        if (trappedRespawnAllyIds.has(u.id) || !this.canUnitSiegeBuilding(u, building)) {
           if (u.status === 'sieging') {
             u.status = 'idle'
             u.siegeTimer = 0
