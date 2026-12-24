@@ -56,6 +56,12 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+.no-touch-select {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
 /* Subtle custom scrollbars for tactical panels */
 ::-webkit-scrollbar {
   width: 7px;

@@ -128,6 +128,7 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
     buildingId: string
   } | null>(null)
   const [dismissedDeathKey, setDismissedDeathKey] = useState<string | null>(null)
+  const [isMapInteracting, setIsMapInteracting] = useState(false)
 
   useEffect(() => {
     const mq = window.matchMedia('(orientation: portrait), (max-width: 1023px)')
@@ -635,7 +636,21 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
   )
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div
+      id="battle-arena-root"
+      className="flex h-full min-h-0 flex-col select-none no-touch-select"
+      onContextMenu={(e) => {
+        if (
+          !(
+            e.target instanceof HTMLInputElement ||
+            e.target instanceof HTMLTextAreaElement ||
+            e.target instanceof HTMLSelectElement
+          )
+        ) {
+          e.preventDefault()
+        }
+      }}
+    >
       {/* Top Battle Command & Playback HUD */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -939,8 +954,14 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
         </div>
       )}
 
-      {/* Main 3-Column Tactical Arena */}
-      <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-12">
+      {/* Main 3-Column Tactical Arena (flex column in portrait so map stays strict 1:1 square) */}
+      <div
+        className={
+          isPortrait
+            ? 'flex flex-1 min-h-0 flex-col overflow-hidden'
+            : 'grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-12'
+        }
+      >
         {/* Left Sidebar: Live 20-Club Standings with Diplomacy Badges */}
         <aside className="hidden lg:flex min-h-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-canvas)] lg:col-span-3 xl:col-span-2">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3.5 py-2.5 text-xs">
@@ -1019,15 +1040,24 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
           </div>
         </aside>
 
-        {/* Center: Live HTML5 Canvas 2D Map (flex column on portrait so BuildingTacticalPanel docks at bottom!) */}
+        {/* Center: Live HTML5 Canvas 2D Map (fixed 1:1 square in portrait mode!) */}
         <div
-          className={`relative flex min-h-0 flex-col border-b lg:border-b-0 lg:border-r border-[var(--border-subtle)] ${
-            buildingPanelOpen && !isPortrait
-              ? 'lg:col-span-5 xl:col-span-7'
-              : 'lg:col-span-5 xl:col-span-7'
+          className={`relative flex flex-col border-b lg:border-b-0 lg:border-r border-[var(--border-subtle)] ${
+            isPortrait
+              ? buildingPanelOpen
+                ? 'flex-1 min-h-0'
+                : 'shrink-0'
+              : 'min-h-0 lg:col-span-5 xl:col-span-7'
           }`}
         >
-          <div className="relative flex-1 min-h-[260px]">
+          <div
+            id="battle-map-viewport"
+            className={
+              isPortrait
+                ? 'relative aspect-square w-full shrink-0 touch-none'
+                : 'relative flex-1 min-h-[260px] touch-none'
+            }
+          >
             <HexMapCanvas
               tiles={mapTiles}
               adjacencyEdges={engine?.graph.edges}
@@ -1040,15 +1070,20 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
               }
               focusCoord={focusCoord}
               onTileClick={handleMapTileClick}
+              onTouchInteractChange={setIsMapInteracting}
             />
           </div>
 
-          {/* Portrait Mode: Dock Tactical Building Panel directly at the BOTTOM of the game UI */}
+          {/* Portrait Mode: Dock Tactical Building Panel directly at the BOTTOM of the 1:1 game viewport */}
           {isPortrait &&
             buildingPanelOpen &&
             selectedBuilding &&
             selectedBuildingQueues && (
-              <div className="h-[46vh] min-h-[280px] w-full shrink-0 border-t border-[var(--border-default)]">
+              <div
+                className={`flex-1 min-h-[220px] w-full border-t border-[var(--border-default)] ${
+                  isMapInteracting ? 'overflow-hidden touch-none' : 'overflow-y-auto overscroll-contain'
+                }`}
+              >
                 <BuildingTacticalPanel
                   mode={mode}
                   building={selectedBuilding}
@@ -1113,7 +1148,7 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
                     if (!focusUnit) return
                     sendPlayerCommand(
                       { type: 'USE_SERUM', unitId: focusUnit.id },
-                      '已注射血清，立即滿精力復活！',
+                      '已使用 [血清]，復活讀條 2 秒中！',
                     )
                   }}
                   onRequestAllyYield={() => {
@@ -1136,11 +1171,16 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
             )}
         </div>
 
-        {/* Right Panel: In Landscape mode, shows BuildingTacticalPanel when any building is clicked; otherwise shows Command Console & Battle Feed */}
+        {/* Right Panel: In Landscape mode, shows BuildingTacticalPanel when any building is clicked; otherwise shows Command Console & Battle Feed. Scrollbar locks while interacting with map! */}
         <aside
+          id="battle-right-aside"
           className={`${
             isPortrait && buildingPanelOpen ? 'hidden' : 'flex'
-          } min-h-0 flex-col overflow-y-auto bg-[var(--bg-surface)] lg:col-span-4 xl:col-span-3 divide-y divide-[var(--border-subtle)]`}
+          } ${isPortrait ? 'flex-1' : ''} min-h-0 flex-col bg-[var(--bg-surface)] lg:col-span-4 xl:col-span-3 divide-y divide-[var(--border-subtle)] ${
+            isMapInteracting
+              ? 'overflow-hidden touch-none'
+              : 'overflow-y-auto overscroll-contain'
+          }`}
         >
           {!isPortrait &&
           buildingPanelOpen &&

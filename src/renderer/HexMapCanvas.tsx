@@ -45,6 +45,8 @@ export interface HexMapCanvasProps {
   onTileClick?: (tile: HexTileConfig) => void
   onTilePaint?: (tile: HexTileConfig) => void
   onHoverChange?: (tile: HexTileConfig | null) => void
+  /** Notifies parent while user is touching/dragging/pinching the map so side scrollbars can lock */
+  onTouchInteractChange?: (active: boolean) => void
   className?: string
 }
 
@@ -79,6 +81,7 @@ export function HexMapCanvas({
   onTileClick,
   onTilePaint,
   onHoverChange,
+  onTouchInteractChange,
   className = '',
 }: HexMapCanvasProps) {
   const { t } = useT()
@@ -108,6 +111,23 @@ export function HexMapCanvas({
     moved: false,
     lastPaintedKey: null,
   })
+
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map())
+  const pinchRef = useRef<{
+    active: boolean
+    startDist: number
+    startMidX: number
+    startMidY: number
+    startZoom: number
+    startCamX: number
+    startCamY: number
+  } | null>(null)
+
+  useEffect(() => {
+    return () => {
+      onTouchInteractChange?.(false)
+    }
+  }, [onTouchInteractChange])
 
   const tileLookup = useMemo(() => {
     const map = new Map<string, HexTileConfig>()
@@ -223,7 +243,32 @@ export function HexMapCanvas({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId)
-    const isPanButton = e.button === 1 || e.button === 2 || !paintDragActive
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    onTouchInteractChange?.(true)
+
+    if (activePointersRef.current.size === 2) {
+      const pts = Array.from(activePointersRef.current.values())
+      const dist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y))
+      const midX = (pts[0].x + pts[1].x) / 2
+      const midY = (pts[0].y + pts[1].y) / 2
+      pinchRef.current = {
+        active: true,
+        startDist: dist,
+        startMidX: midX,
+        startMidY: midY,
+        startZoom: camera.zoom,
+        startCamX: camera.x,
+        startCamY: camera.y,
+      }
+      dragRef.current.active = false
+      dragRef.current.moved = true
+      return
+    }
+
+    if (activePointersRef.current.size > 2) return
+
+    const isPanButton =
+      e.pointerType === 'touch' || e.button === 1 || e.button === 2 || !paintDragActive
     dragRef.current = {
       active: true,
       mode: isPanButton ? 'pan' : 'paint',
@@ -244,16 +289,49 @@ export function HexMapCanvas({
   }
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const tile = clientToTile(e.clientX, e.clientY)
-    const nextKey = tile ? hexKey(tile.q, tile.r) : null
-    if (nextKey !== hoveredKey) {
-      setHoveredKey(nextKey)
-      onHoverChange?.(tile)
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    }
+
+    // Two-finger pinch-to-zoom & pan on touchscreens
+    if (activePointersRef.current.size >= 2 && pinchRef.current?.active) {
+      const canvas = canvasRef.current
+      if (!canvas) return
+      const rect = canvas.getBoundingClientRect()
+      const pts = Array.from(activePointersRef.current.values())
+      const curDist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y))
+      const curMidX = (pts[0].x + pts[1].x) / 2
+      const curMidY = (pts[0].y + pts[1].y) / 2
+
+      const p = pinchRef.current
+      const nextZoom = Math.min(2.8, Math.max(0.28, p.startZoom * (curDist / p.startDist)))
+      const startSx = p.startMidX - rect.left
+      const startSy = p.startMidY - rect.top
+      const curSx = curMidX - rect.left
+      const curSy = curMidY - rect.top
+
+      const worldX = (startSx - viewport.width / 2) / p.startZoom + p.startCamX
+      const worldY = (startSy - viewport.height / 2) / p.startZoom + p.startCamY
+      const nextX = worldX - (curSx - viewport.width / 2) / nextZoom
+      const nextY = worldY - (curSy - viewport.height / 2) / nextZoom
+
+      setCamera({ x: nextX, y: nextY, zoom: nextZoom })
+      return
+    }
+
+    if (e.pointerType !== 'touch') {
+      const tile = clientToTile(e.clientX, e.clientY)
+      const nextKey = tile ? hexKey(tile.q, tile.r) : null
+      if (nextKey !== hoveredKey) {
+        setHoveredKey(nextKey)
+        onHoverChange?.(tile)
+      }
     }
 
     if (!dragRef.current.active) return
 
     if (dragRef.current.mode === 'paint') {
+      const tile = clientToTile(e.clientX, e.clientY)
       if (tile && onTilePaint) {
         const k = hexKey(tile.q, tile.r)
         if (k !== dragRef.current.lastPaintedKey) {
@@ -276,14 +354,51 @@ export function HexMapCanvas({
     }))
   }
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (dragRef.current.active && dragRef.current.mode === 'pan' && !dragRef.current.moved) {
+  const finishPointer = (e: React.PointerEvent<HTMLCanvasElement>, cancelled: boolean) => {
+    activePointersRef.current.delete(e.pointerId)
+
+    if (pinchRef.current?.active) {
+      if (activePointersRef.current.size < 2) {
+        pinchRef.current = null
+        if (activePointersRef.current.size === 1) {
+          const remaining = Array.from(activePointersRef.current.values())[0]
+          dragRef.current = {
+            active: true,
+            mode: 'pan',
+            startX: remaining.x,
+            startY: remaining.y,
+            camX: camera.x,
+            camY: camera.y,
+            moved: true,
+            lastPaintedKey: null,
+          }
+        }
+      }
+    } else if (
+      !cancelled &&
+      dragRef.current.active &&
+      dragRef.current.mode === 'pan' &&
+      !dragRef.current.moved
+    ) {
       const tile = clientToTile(e.clientX, e.clientY)
       if (tile) {
         onTileClick?.(tile)
       }
     }
-    dragRef.current.active = false
+
+    if (activePointersRef.current.size === 0) {
+      dragRef.current.active = false
+      pinchRef.current = null
+      onTouchInteractChange?.(false)
+    }
+  }
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    finishPointer(e, false)
+  }
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    finishPointer(e, true)
   }
 
   // Main Canvas 2D Paint Routine
@@ -893,7 +1008,7 @@ export function HexMapCanvas({
   return (
     <div
       ref={containerRef}
-      className={`relative h-full w-full overflow-hidden bg-[#0e1115] select-none ${className}`}
+      className={`relative h-full w-full overflow-hidden bg-[#0e1115] select-none no-touch-select touch-none ${className}`}
     >
       <canvas
         ref={canvasRef}
@@ -901,13 +1016,17 @@ export function HexMapCanvas({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onPointerLeave={() => {
-          dragRef.current.active = false
+          if (activePointersRef.current.size === 0) {
+            dragRef.current.active = false
+            onTouchInteractChange?.(false)
+          }
           setHoveredKey(null)
           onHoverChange?.(null)
         }}
         onContextMenu={(e) => e.preventDefault()}
-        className={`block h-full w-full ${
+        className={`block h-full w-full touch-none ${
           paintDragActive ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
         }`}
       />
