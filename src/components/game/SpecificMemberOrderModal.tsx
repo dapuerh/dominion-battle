@@ -162,11 +162,15 @@ export function SpecificMemberOrderModal({
                         </span>
                       )}
                       <span className="rounded bg-white/6 px-1.5 py-0.5 text-[10px] text-[#b4bcc4]">
-                        {t(STATUS_LABEL[member.status])} · {t(member.currentBuildingName)}
+                        {member.status === 'dead'
+                          ? member.respawnRemainingSeconds > 0
+                            ? `${t('陣亡中')}（${t('重生等待')} ${Math.ceil(member.respawnRemainingSeconds)}s）`
+                            : `${t('陣亡中')}（${t('重生已用盡')}）`
+                          : `${t(STATUS_LABEL[member.status])} · ${t(member.currentBuildingName)}`}
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-4 pl-7 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pl-7 text-[11px]">
                       <span className="text-[#cfd4d8]">
                         {t('基礎戰力')}:{' '}
                         <strong className="font-num text-[#eccd14]">
@@ -188,6 +192,17 @@ export function SpecificMemberOrderModal({
                           {t('精力')}: {member.stamina}
                         </span>
                       </div>
+                      <span className="text-[#9fa5ac]">
+                        {t('重生')}:{' '}
+                        <strong className="font-num text-[#e6e3db]">
+                          {Math.max(0, member.freeRespawnLimit - member.freeRespawnsUsed)}/
+                          {member.freeRespawnLimit}
+                        </strong>
+                      </span>
+                      <span className="text-[#9fa5ac]">
+                        {t('血清')}:{' '}
+                        <strong className="font-num text-[#7ae09c]">{member.serums}</strong>
+                      </span>
                     </div>
                   </div>
 

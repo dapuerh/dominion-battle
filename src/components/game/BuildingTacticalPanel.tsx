@@ -301,9 +301,22 @@ export function BuildingTacticalPanel({
                 </span>
               </div>
 
-              <div className="text-[11px] text-[#cfd4d8]">
-                {t('剩餘復活次數')}:{' '}
-                <strong className="font-num text-white">{remainingFreeRespawns}</strong>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#cfd4d8]">
+                <span>
+                  {t('重生技能')}:{' '}
+                  <strong className="font-num text-white">
+                    {remainingFreeRespawns}/{rules.freeRespawnLimit}
+                  </strong>
+                  {focusUnit.status === 'dead' && focusUnit.respawnRemainingSeconds > 0 && (
+                    <span className="ml-1 font-num text-[#eccd14]">
+                      ({t('等待')} {focusUnit.respawnRemainingSeconds.toFixed(1)}s)
+                    </span>
+                  )}
+                </span>
+                <span title={t('使用道具 [血清] 可立刻復活，不需等待 45 秒')}>
+                  {t('血清')}:{' '}
+                  <strong className="font-num text-[#7ae09c]">{focusUnit.serums}</strong>
+                </span>
               </div>
             </div>
 

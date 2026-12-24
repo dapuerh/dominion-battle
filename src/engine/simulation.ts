@@ -1357,6 +1357,10 @@ export class SimulationEngine {
         ),
         stamina: u.stamina,
         maxStamina: this.rules.initialStamina,
+        serums: u.serums,
+        freeRespawnsUsed: u.freeRespawnsUsed,
+        freeRespawnLimit: this.rules.freeRespawnLimit,
+        respawnRemainingSeconds: u.respawnRemainingSeconds,
         status: u.status,
         currentBuildingId: u.currentBuildingId,
         currentBuildingName: currB?.name ?? u.currentBuildingId,
@@ -1876,9 +1880,33 @@ export class SimulationEngine {
         return { ok: false, reason: '社團大廳已失守，無法復活' }
       }
 
+      // [血清] revives immediately without waiting 45s and without consuming free [重生] charges
       unit.serums -= 1
       unit.serumsUsed += 1
       club.totalSerumsUsed += 1
+      this.respawnUnitAtHall(unit, club)
+      return { ok: true }
+    }
+
+    if (cmd.type === 'USE_RESPAWN_SKILL') {
+      if (unit.status !== 'dead') return { ok: false, reason: '僅於陣亡狀態可使用重生技能' }
+      if (unit.freeRespawnsUsed >= this.rules.freeRespawnLimit) {
+        return {
+          ok: false,
+          reason: `免費重生技能次數已用完 (0/${this.rules.freeRespawnLimit})`,
+        }
+      }
+      if (unit.respawnRemainingSeconds > 0) {
+        return {
+          ok: false,
+          reason: `陣亡後需等待 ${Math.ceil(unit.respawnRemainingSeconds)} 秒才可使用重生技能（使用血清可立刻復活）`,
+        }
+      }
+      if (!club.homeHallId || this.buildings[club.homeHallId]?.ownerClubId !== club.id) {
+        return { ok: false, reason: '社團大廳已失守，無法復活' }
+      }
+
+      unit.freeRespawnsUsed += 1
       this.respawnUnitAtHall(unit, club)
       return { ok: true }
     }
@@ -1892,6 +1920,9 @@ export class SimulationEngine {
       }
       if (unit.status === 'dead') {
         return { ok: false, reason: '目前已處於陣亡狀態' }
+      }
+      if (unit.freeRespawnsUsed >= this.rules.freeRespawnLimit && unit.serums <= 0) {
+        return { ok: false, reason: '免費重生技能次數與血清均已耗盡，無法重生' }
       }
 
       this.enterDeadState(unit)
@@ -2572,7 +2603,10 @@ export class SimulationEngine {
             0,
             Number((unit.respawnRemainingSeconds - dt).toFixed(2)),
           )
-          if (unit.respawnRemainingSeconds <= 0) {
+          if (
+            unit.respawnRemainingSeconds <= 0 &&
+            unit.freeRespawnsUsed < this.rules.freeRespawnLimit
+          ) {
             unit.freeRespawnsUsed += 1
             this.respawnUnitAtHall(unit, club)
           }

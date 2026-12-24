@@ -181,4 +181,75 @@ describe('Stage 3 Real-Time Combat & Simulation Engine', () => {
     }))
     expect(scoresA).toEqual(scoresB)
   }, 15000)
+
+  it('enforces 5 free [重生] skills with 45s post-death wait, and instant [血清] revive without waiting 45s or consuming free charges', () => {
+    const tiles = createDefaultMapTiles()
+    const clubs = generateClubsPreset('balanced', 42, 6)
+    const rules = createDefaultRules()
+    const engine = new SimulationEngine(clubs, tiles, rules, { aiEnabled: false })
+
+    const club1Id = engine.clubOrder[0]
+    const unitId = Object.values(engine.units).find((u) => u.clubId === club1Id)!.id
+    const getUnit = () => engine.units[unitId]
+    const homeHallId = engine.clubs[club1Id].homeHallId
+
+    // 1. Starts with 5 free [重生] charges and 45s post-death wait rule
+    expect(rules.freeRespawnLimit).toBe(5)
+    expect(rules.freeRespawnSeconds).toBe(45)
+    expect(getUnit().freeRespawnsUsed).toBe(0)
+    getUnit().serums = 2
+
+    // 2. Die #1 -> must wait 45s before [重生] can revive; [血清] revives immediately without consuming free charge
+    expect(engine.dispatchCommand({ type: 'MANUAL_RESPAWN', unitId }).ok).toBe(true)
+    expect(getUnit().status).toBe('dead')
+    expect(getUnit().respawnRemainingSeconds).toBe(45)
+
+    // Cannot use [重生] skill while 45s wait is still active
+    const earlyRespawn = engine.dispatchCommand({ type: 'USE_RESPAWN_SKILL', unitId })
+    expect(earlyRespawn.ok).toBe(false)
+    expect(earlyRespawn.reason).toContain('等待')
+
+    // Use [血清] immediately (0s elapsed) -> revives instantly at home hall without consuming free [重生] charges!
+    expect(engine.dispatchCommand({ type: 'USE_SERUM', unitId }).ok).toBe(true)
+    expect(getUnit().status).toBe('idle')
+    expect(getUnit().currentBuildingId).toBe(homeHallId)
+    expect(getUnit().respawnRemainingSeconds).toBe(0)
+    expect(getUnit().serums).toBe(1)
+    expect(getUnit().freeRespawnsUsed).toBe(0)
+
+    // 3. Use all 5 free [重生] skills, verifying 44s is still dead and 45s revives each time
+    for (let i = 1; i <= 5; i++) {
+      expect(engine.dispatchCommand({ type: 'MANUAL_RESPAWN', unitId }).ok).toBe(true)
+      expect(getUnit().status).toBe('dead')
+      expect(getUnit().respawnRemainingSeconds).toBe(45)
+
+      engine.stepTicks(Math.round(44 / SIM_TICK_SECONDS))
+      expect(getUnit().status).toBe('dead')
+      expect(getUnit().respawnRemainingSeconds).toBe(1)
+      expect(engine.dispatchCommand({ type: 'USE_RESPAWN_SKILL', unitId }).ok).toBe(false)
+
+      engine.stepTicks(Math.round(1 / SIM_TICK_SECONDS))
+      expect(getUnit().status).toBe('idle')
+      expect(getUnit().currentBuildingId).toBe(homeHallId)
+      expect(getUnit().freeRespawnsUsed).toBe(i)
+    }
+
+    // 4. After 5 free [重生] uses are exhausted, 6th death has NO 45s free respawn; only [血清] can revive
+    expect(engine.dispatchCommand({ type: 'MANUAL_RESPAWN', unitId }).ok).toBe(true)
+    expect(getUnit().status).toBe('dead')
+    expect(getUnit().respawnRemainingSeconds).toBe(0)
+    expect(engine.dispatchCommand({ type: 'USE_RESPAWN_SKILL', unitId }).ok).toBe(false)
+
+    engine.stepTicks(Math.round(60 / SIM_TICK_SECONDS))
+    expect(getUnit().status).toBe('dead')
+    expect(getUnit().freeRespawnsUsed).toBe(5)
+
+    // Still can revive immediately with remaining [血清]
+    expect(engine.dispatchCommand({ type: 'USE_SERUM', unitId }).ok).toBe(true)
+    expect(getUnit().status).toBe('idle')
+    expect(getUnit().serums).toBe(0)
+
+    // With 0 free [重生] and 0 [血清], MANUAL_RESPAWN is rejected to prevent permadeath
+    expect(engine.dispatchCommand({ type: 'MANUAL_RESPAWN', unitId }).ok).toBe(false)
+  })
 })

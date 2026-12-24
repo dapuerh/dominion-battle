@@ -271,8 +271,8 @@ export function RulesConfigTab({ onNotify }: RulesConfigTabProps) {
 
             <NumberField
               id="rule-respawn-sec"
-              label="免費復活倒數時間"
-              hint="預設 45 秒；血清可無上限立即復活"
+              label="陣亡後 [重生] 技能等待時間"
+              hint="預設 45 秒；陣亡後需等待 45 秒才可使用 [重生] 技能復活，使用 [血清] 可立刻復活"
               value={rules.freeRespawnSeconds}
               unit="秒"
               min={1}
@@ -280,8 +280,8 @@ export function RulesConfigTab({ onNotify }: RulesConfigTabProps) {
             />
             <NumberField
               id="rule-respawn-limit"
-              label="單場免費復活次數上限"
-              hint="預設每人 5 次"
+              label="免費 [重生] 技能次數上限"
+              hint="每位玩家預設免費擁有 5 次 [重生] 技能"
               value={rules.freeRespawnLimit}
               unit="次"
               min={0}

@@ -221,6 +221,10 @@ export interface ClubMemberTacticalRosterItem {
   effectivePower: number
   stamina: number
   maxStamina: number
+  serums: number
+  freeRespawnsUsed: number
+  freeRespawnLimit: number
+  respawnRemainingSeconds: number
   status: 'idle' | 'moving' | 'in_pvp' | 'sieging' | 'dead'
   currentBuildingId: string
   currentBuildingName: string
@@ -238,6 +242,7 @@ export type GameCommand =
   | { type: 'MOVE_UNIT'; unitId: string; targetBuildingId: string }
   | { type: 'USE_FEATHER'; unitId: string }
   | { type: 'USE_SERUM'; unitId: string }
+  | { type: 'USE_RESPAWN_SKILL'; unitId: string }
   | { type: 'MANUAL_RESPAWN'; unitId: string }
   | { type: 'REQUEST_ALLY_YIELD'; requesterClubId: string; buildingId: string }
   | {

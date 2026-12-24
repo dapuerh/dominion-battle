@@ -1467,17 +1467,60 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
                   </div>
                 )}
 
-                {focusUnit.status === 'dead' && !focusClub.eliminated && (
-                  <div className="rounded bg-[var(--bg-surface)] px-2.5 py-2 text-[11px] flex items-center justify-between">
-                    <span className="text-[var(--text-secondary)]">
-                      {focusUnit.respawnRemainingSeconds > 0
-                        ? `${t('免費復活倒數')}（${focusUnit.freeRespawnsUsed}/${rules.freeRespawnLimit}）`
-                        : `${t('免費復活已滿')} (${rules.freeRespawnLimit}/${rules.freeRespawnLimit})`}
+                <div className="flex items-center justify-between rounded bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px]">
+                  <span className="text-[var(--text-secondary)]">
+                    {t('重生技能')}{' '}
+                    <strong className="font-num text-[var(--text-primary)]">
+                      {Math.max(0, rules.freeRespawnLimit - focusUnit.freeRespawnsUsed)}/
+                      {rules.freeRespawnLimit}
+                    </strong>
+                    <span className="ml-1 text-[10px] text-[var(--text-muted)]">
+                      ({t('陣亡後等')} {rules.freeRespawnSeconds}s)
                     </span>
-                    {focusUnit.respawnRemainingSeconds > 0 && (
-                      <span className="font-num font-bold text-[var(--accent-gold)]">
-                        {focusUnit.respawnRemainingSeconds.toFixed(1)}s
+                  </span>
+                  <span
+                    className="text-[var(--text-secondary)]"
+                    title={t('使用道具 [血清] 可立刻復活，不需等待 45 秒')}
+                  >
+                    {t('血清')}{' '}
+                    <strong className="font-num text-[var(--status-ok)]">
+                      {focusUnit.serums}
+                    </strong>
+                  </span>
+                </div>
+
+                {focusUnit.status === 'dead' && !focusClub.eliminated && (
+                  <div className="rounded bg-[var(--bg-surface)] px-2.5 py-2 text-[11px] space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--text-secondary)]">
+                        {focusUnit.respawnRemainingSeconds > 0
+                          ? `${t('陣亡等待 [重生] 技能')}（${t('剩餘')} ${Math.max(0, rules.freeRespawnLimit - focusUnit.freeRespawnsUsed)}/${rules.freeRespawnLimit}）`
+                          : `${t('[重生] 技能次數已耗盡')} (0/${rules.freeRespawnLimit})`}
                       </span>
+                      {focusUnit.respawnRemainingSeconds > 0 && (
+                        <span className="font-num font-bold text-[var(--accent-gold)]">
+                          {focusUnit.respawnRemainingSeconds.toFixed(1)}s
+                        </span>
+                      )}
+                    </div>
+                    {focusUnit.serums > 0 && (
+                      <button
+                        id="btn-spectate-instant-serum"
+                        type="button"
+                        onClick={() =>
+                          sendPlayerCommand(
+                            { type: 'USE_SERUM', unitId: focusUnit.id },
+                            `已使用 [血清] 立刻復活（免等 ${rules.freeRespawnSeconds} 秒，剩餘 ${Math.max(0, focusUnit.serums - 1)} 支）`,
+                          )
+                        }
+                        className="flex w-full items-center justify-center gap-1.5 rounded border border-[rgba(88,169,116,0.45)] bg-[rgba(88,169,116,0.16)] px-2 py-1 text-[11px] font-semibold text-[var(--status-ok)] hover:bg-[rgba(88,169,116,0.26)] cursor-pointer"
+                      >
+                        <HeartPulse className="h-3.5 w-3.5" />
+                        <span>
+                          {t('使用 [血清] 立刻復活')}（{t('免等')} {rules.freeRespawnSeconds}s ·{' '}
+                          {t('剩餘')} {focusUnit.serums}）
+                        </span>
+                      </button>
                     )}
                   </div>
                 )}
