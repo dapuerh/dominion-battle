@@ -557,6 +557,15 @@ export const useConfigStore = create<ConfigStoreState>()(
             ) {
               return { q: 0, r: 12, terrain: 'forest', region: 'south', obstacleStyle: 'crags' }
             }
+            if (
+              tile.q === -2 &&
+              tile.r === 12 &&
+              tile.terrain === 'plain' &&
+              tile.region === 'southeast' &&
+              !tile.building
+            ) {
+              return { q: -2, r: 12, terrain: 'forest', region: 'south', obstacleStyle: 'crags' }
+            }
             return tile
           })
         }
