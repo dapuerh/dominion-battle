@@ -1337,13 +1337,13 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
             )}
         </div>
 
-        {/* Right Panel: In Landscape mode, shows BuildingTacticalPanel when any building is clicked; otherwise shows Command Console & Battle Feed. Scrollbar locks during map touch OR portrait compact simulation until [快轉結算]! */}
+        {/* Right Panel / Portrait Info Panel: Scrollable vertically (locks only while actively touching/pinching the map) */}
         <aside
           id="battle-right-aside"
           className={`${
             isPortrait && buildingPanelOpen ? 'hidden' : 'flex'
           } ${isPortrait ? 'flex-1' : ''} min-h-0 flex-col bg-[var(--bg-surface)] lg:col-span-4 xl:col-span-3 divide-y divide-[var(--border-subtle)] ${
-            isMapInteracting || isPortraitCompact
+            isMapInteracting
               ? 'overflow-hidden touch-none'
               : 'overflow-y-auto overscroll-contain'
           }`}

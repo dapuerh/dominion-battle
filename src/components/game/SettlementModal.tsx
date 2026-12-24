@@ -77,14 +77,55 @@ export function SettlementModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+      id="settlement-modal-backdrop"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settlement-modal-title"
     >
-      <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-2xl">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 px-6 py-4">
+      <div className="flex h-[100dvh] sm:h-auto sm:max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden sm:rounded-2xl border-0 sm:border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-2xl">
+        {/* Compact Portrait Header (matches reference mockup) */}
+        <div
+          id="settlement-compact-header"
+          className="flex sm:hidden items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/85 px-3 py-2.5 shrink-0"
+        >
+          <div className="min-w-0 truncate text-xs text-[var(--text-secondary)]">
+            {champion ? (
+              <>
+                {t('本場冠軍：')}
+                <strong style={{ color: champion.color }} className="mx-1 font-bold">
+                  {t(champion.name)}
+                </strong>
+                （<span className="font-num">{champion.score}</span>
+                {t('分')}）
+              </>
+            ) : (
+              t('權柄之戰 模擬器・結算')
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              id="btn-settlement-replay-compact"
+              type="button"
+              title={t('同種子重跑對局')}
+              onClick={onReplaySameSeed}
+              className="flex h-7 w-7 items-center justify-center rounded border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent-gold)] cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+            <button
+              id="btn-settlement-exit-compact"
+              type="button"
+              onClick={onClose}
+              className="rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              {t('退出')}
+            </button>
+          </div>
+        </div>
+
+        {/* Desktop Header */}
+        <div className="hidden sm:flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 px-6 py-4 shrink-0">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]">
               <Trophy className="h-5 w-5" />
@@ -122,8 +163,8 @@ export function SettlementModal({
           </button>
         </div>
 
-        {/* Balance Analytics KPI Bar */}
-        <div className="grid grid-cols-2 gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/80 px-6 py-3.5 sm:grid-cols-3 lg:grid-cols-6">
+        {/* Balance Analytics KPI Bar (Desktop only so portrait stays clean like mockup) */}
+        <div className="hidden sm:grid grid-cols-3 gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/80 px-6 py-3.5 lg:grid-cols-6 shrink-0">
           {[
             {
               label: t('存活社團'),
@@ -169,13 +210,13 @@ export function SettlementModal({
         </div>
 
         {/* Leaderboard Tabs + Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-6 pt-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 sm:px-6 pt-1.5 sm:pt-2.5 shrink-0">
           <div className="flex items-center gap-1">
             <button
               id="settlement-tab-clubs"
               type="button"
               onClick={() => setTab('clubs')}
-              className={`flex items-center gap-1.5 border-b-2 px-4 py-2 text-xs font-semibold cursor-pointer ${
+              className={`flex items-center gap-1.5 border-b-2 px-3 sm:px-4 py-2 text-xs font-semibold cursor-pointer ${
                 tab === 'clubs'
                   ? 'border-[var(--accent-gold)] text-[var(--accent-gold)]'
                   : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -188,7 +229,7 @@ export function SettlementModal({
               id="settlement-tab-players"
               type="button"
               onClick={() => setTab('players')}
-              className={`flex items-center gap-1.5 border-b-2 px-4 py-2 text-xs font-semibold cursor-pointer ${
+              className={`flex items-center gap-1.5 border-b-2 px-3 sm:px-4 py-2 text-xs font-semibold cursor-pointer ${
                 tab === 'players'
                   ? 'border-[var(--accent-gold)] text-[var(--accent-gold)]'
                   : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -206,7 +247,7 @@ export function SettlementModal({
               <select
                 value={clubFilter}
                 onChange={(e) => setClubFilter(e.target.value)}
-                className="rounded border border-[var(--border-default)] bg-[var(--bg-input)] px-2.5 py-1 text-xs text-[var(--text-primary)]"
+                className="rounded border border-[var(--border-default)] bg-[var(--bg-input)] px-2 py-1 text-xs text-[var(--text-primary)]"
               >
                 <option value="all">{t('全部社團')}</option>
                 {report.clubRankings.map((c) => (
@@ -222,29 +263,36 @@ export function SettlementModal({
                   value={playerSearch}
                   onChange={(e) => setPlayerSearch(e.target.value)}
                   placeholder={t('搜尋玩家...')}
-                  className="w-36 rounded border border-[var(--border-default)] bg-[var(--bg-input)] py-1 pl-7 pr-2 text-xs text-[var(--text-primary)]"
+                  className="w-32 sm:w-36 rounded border border-[var(--border-default)] bg-[var(--bg-input)] py-1 pl-7 pr-2 text-xs text-[var(--text-primary)]"
                 />
               </div>
             </div>
           )}
         </div>
 
-        {/* Table Content */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-3">
+        {/* Table Content — Strictly NO horizontal scrollbar, smooth vertical scrollbar */}
+        <div
+          id="settlement-table-scroll"
+          className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain px-1.5 sm:px-6 py-2 sm:py-3"
+        >
           {tab === 'clubs' ? (
-            <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 bg-[var(--bg-surface)] text-[11px] text-[var(--text-muted)] border-b border-[var(--border-default)]">
+            <table className="w-full table-fixed border-collapse text-left text-[10px] sm:text-xs">
+              <thead className="sticky top-0 z-10 bg-[var(--bg-surface)] text-[10px] sm:text-[11px] text-[var(--text-muted)] border-b border-[var(--border-default)]">
                 <tr>
-                  <th className="py-2 pr-2 w-12">{t('排名')}</th>
-                  <th className="py-2 px-2">{t('社團名稱')}</th>
-                  <th className="py-2 px-2 w-20">{t('外交')}</th>
-                  <th className="py-2 px-2 text-right w-20">{t('總積分')}</th>
-                  <th className="py-2 px-2 text-right w-16">{t('據點')}</th>
-                  <th className="py-2 px-2 text-center w-24">{t('存活狀態')}</th>
-                  <th className="py-2 px-2 text-right w-16">{t('擊殺')}</th>
-                  <th className="py-2 px-2 text-right w-16">{t('攻城')}</th>
-                  <th className="py-2 px-2 text-right w-20">{t('羽毛')}</th>
-                  <th className="py-2 pl-2 text-right w-16">{t('血清')}</th>
+                  <th className="py-1.5 px-0.5 sm:pr-2 w-[7%] sm:w-12">{t('排名')}</th>
+                  <th className="py-1.5 px-0.5 sm:px-2 w-[17%] sm:w-auto">{t('社團名稱')}</th>
+                  <th className="py-1.5 px-0.5 sm:px-2 text-center sm:text-left w-[8%] sm:w-16">
+                    {t('外交')}
+                  </th>
+                  <th className="py-1.5 px-0.5 sm:px-2 text-right w-[9%] sm:w-16">{t('總積分')}</th>
+                  <th className="py-1.5 px-0.5 sm:px-2 text-right w-[7%] sm:w-14">{t('據點')}</th>
+                  <th className="py-1.5 px-0.5 sm:px-2 text-center w-[15%] sm:w-24">
+                    {t('存活狀態')}
+                  </th>
+                  <th className="py-1.5 px-0.5 sm:px-2 text-right w-[9%] sm:w-16">{t('擊殺')}</th>
+                  <th className="py-1.5 px-0.5 sm:px-2 text-right w-[10%] sm:w-16">{t('攻城')}</th>
+                  <th className="py-1.5 px-0.5 sm:px-2 text-right w-[10%] sm:w-20">{t('羽毛')}</th>
+                  <th className="py-1.5 px-0.5 sm:pl-2 text-right w-[8%] sm:w-16">{t('血清')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -253,21 +301,21 @@ export function SettlementModal({
                     key={c.clubId}
                     className={`hover:bg-[var(--bg-hover)]/40 ${c.eliminated ? 'opacity-60' : ''}`}
                   >
-                    <td className="py-2.5 pr-2 font-num font-bold text-[var(--accent-gold)]">
+                    <td className="py-2 px-0.5 sm:pr-2 font-num font-bold text-[var(--accent-gold)]">
                       #{c.rank}
                     </td>
-                    <td className="py-2.5 px-2">
-                      <div className="flex items-center gap-2">
+                    <td className="py-2 px-0.5 sm:px-2">
+                      <div className="flex items-center gap-1 sm:gap-2 min-w-0">
                         <span
-                          className="h-3 w-3 rounded-xs shrink-0"
+                          className="h-2.5 w-2.5 sm:h-3 sm:w-3 rounded-xs shrink-0"
                           style={{ backgroundColor: c.color }}
                         />
-                        <span className="font-semibold text-[var(--text-primary)]">
+                        <span className="font-semibold text-[var(--text-primary)] leading-tight break-words">
                           {t(c.name)}
                         </span>
                       </div>
                     </td>
-                    <td className="py-2.5 px-2 text-[11px]">
+                    <td className="py-2 px-0.5 sm:px-2 text-center sm:text-left text-[10px] sm:text-[11px] leading-tight">
                       {c.diplomacy === 'self' ? (
                         <span className="text-[var(--accent-gold)] font-semibold">{t('本方')}</span>
                       ) : c.diplomacy === 'ally' ? (
@@ -278,33 +326,35 @@ export function SettlementModal({
                         <span className="text-[var(--text-muted)]">{t('中立')}</span>
                       )}
                     </td>
-                    <td className="py-2.5 px-2 text-right font-num font-bold text-[var(--accent-gold)]">
+                    <td className="py-2 px-0.5 sm:px-2 text-right font-num font-bold text-[var(--accent-gold)]">
                       {c.score}
                     </td>
-                    <td className="py-2.5 px-2 text-right font-num text-[var(--text-secondary)]">
+                    <td className="py-2 px-0.5 sm:px-2 text-right font-num text-[var(--text-secondary)]">
                       {c.heldBuildings}
                     </td>
-                    <td className="py-2.5 px-2 text-center font-num text-[11px]">
+                    <td className="py-2 px-0.5 sm:px-2 text-center font-num text-[9.5px] sm:text-[11px] leading-tight">
                       {c.eliminated ? (
                         <span className="text-[var(--status-danger)]">
-                          {t('淘汰')} ({formatDuration(c.survivalSeconds)})
+                          <span className="block sm:inline">{t('淘汰')}</span>{' '}
+                          <span className="block sm:inline">({formatDuration(c.survivalSeconds)})</span>
                         </span>
                       ) : (
                         <span className="text-[var(--status-ok)]">
-                          {t('存活')} ({formatDuration(c.survivalSeconds)})
+                          <span className="block sm:inline">{t('存活')}</span>{' '}
+                          <span className="block sm:inline">({formatDuration(c.survivalSeconds)})</span>
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 px-2 text-right font-num text-[var(--text-secondary)]">
+                    <td className="py-2 px-0.5 sm:px-2 text-right font-num text-[var(--text-secondary)]">
                       {c.totalKills}
                     </td>
-                    <td className="py-2.5 px-2 text-right font-num text-[var(--text-secondary)]">
+                    <td className="py-2 px-0.5 sm:px-2 text-right font-num text-[var(--text-secondary)]">
                       {c.totalSiegeHits}
                     </td>
-                    <td className="py-2.5 px-2 text-right font-num text-[var(--text-secondary)]">
+                    <td className="py-2 px-0.5 sm:px-2 text-right font-num text-[var(--text-secondary)]">
                       {c.totalFeathersUsed}
                     </td>
-                    <td className="py-2.5 pl-2 text-right font-num text-[var(--text-secondary)]">
+                    <td className="py-2 px-0.5 sm:pl-2 text-right font-num text-[var(--text-secondary)]">
                       {c.totalSerumsUsed}
                     </td>
                   </tr>
@@ -312,58 +362,60 @@ export function SettlementModal({
               </tbody>
             </table>
           ) : (
-            <table className="w-full border-collapse text-left text-xs">
-              <thead className="sticky top-0 bg-[var(--bg-surface)] text-[11px] text-[var(--text-muted)] border-b border-[var(--border-default)]">
+            <table className="w-full table-fixed border-collapse text-left text-[10px] sm:text-xs">
+              <thead className="sticky top-0 z-10 bg-[var(--bg-surface)] text-[10px] sm:text-[11px] text-[var(--text-muted)] border-b border-[var(--border-default)]">
                 <tr>
-                  <th className="py-2 pr-2 w-14">{t('排名')}</th>
-                  <th className="py-2 px-2">{t('玩家名稱')}</th>
-                  <th className="py-2 px-2">{t('所屬社團')}</th>
-                  <th className="py-2 px-2 w-20">{t('職責')}</th>
-                  <th className="py-2 px-2 text-right w-20">{t('個人積分')}</th>
-                  <th className="py-2 px-2 text-right w-16">{t('擊殺')}</th>
-                  <th className="py-2 px-2 text-right w-16">{t('陣亡')}</th>
-                  <th className="py-2 px-2 text-right w-16">{t('攻城')}</th>
-                  <th className="py-2 px-2 text-right w-16">{t('羽毛')}</th>
-                  <th className="py-2 pl-2 text-right w-16">{t('血清')}</th>
+                  <th className="py-1.5 px-0.5 sm:pr-2 w-[9%] sm:w-14">{t('排名')}</th>
+                  <th className="py-1.5 px-0.5 sm:px-2 w-[20%] sm:w-auto">{t('玩家名稱')}</th>
+                  <th className="py-1.5 px-0.5 sm:px-2 w-[17%] sm:w-auto">{t('所屬社團')}</th>
+                  <th className="py-1.5 px-0.5 sm:px-2 hidden sm:table-cell sm:w-20">{t('職責')}</th>
+                  <th className="py-1.5 px-0.5 sm:px-2 text-right w-[12%] sm:w-20">
+                    {t('個人積分')}
+                  </th>
+                  <th className="py-1.5 px-0.5 sm:px-2 text-right w-[8%] sm:w-14">{t('擊殺')}</th>
+                  <th className="py-1.5 px-0.5 sm:px-2 text-right w-[8%] sm:w-14">{t('陣亡')}</th>
+                  <th className="py-1.5 px-0.5 sm:px-2 text-right w-[9%] sm:w-14">{t('攻城')}</th>
+                  <th className="py-1.5 px-0.5 sm:px-2 text-right w-[9%] sm:w-14">{t('羽毛')}</th>
+                  <th className="py-1.5 px-0.5 sm:pl-2 text-right w-[8%] sm:w-14">{t('血清')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {filteredPlayers.slice(0, 200).map((p) => (
                   <tr key={p.unitId} className="hover:bg-[var(--bg-hover)]/40">
-                    <td className="py-2 pr-2 font-num font-bold text-[var(--text-muted)]">
+                    <td className="py-2 px-0.5 sm:pr-2 font-num font-bold text-[var(--text-muted)]">
                       #{p.rank}
                     </td>
-                    <td className="py-2 px-2 font-semibold text-[var(--text-primary)]">
+                    <td className="py-2 px-0.5 sm:px-2 font-semibold text-[var(--text-primary)] truncate">
                       {t(p.name)}
                     </td>
-                    <td className="py-2 px-2">
-                      <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+                    <td className="py-2 px-0.5 sm:px-2">
+                      <span className="inline-flex items-center gap-1 text-[var(--text-secondary)] max-w-full">
                         <span
-                          className="h-2.5 w-2.5 rounded-xs"
+                          className="h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-xs shrink-0"
                           style={{ backgroundColor: p.clubColor }}
                         />
-                        {t(p.clubName)}
+                        <span className="truncate">{t(p.clubName)}</span>
                       </span>
                     </td>
-                    <td className="py-2 px-2">
+                    <td className="py-2 px-0.5 sm:px-2 hidden sm:table-cell">
                       <RoleBadge role={p.role} />
                     </td>
-                    <td className="py-2 px-2 text-right font-num font-bold text-[var(--accent-gold)]">
+                    <td className="py-2 px-0.5 sm:px-2 text-right font-num font-bold text-[var(--accent-gold)]">
                       {p.personalScore}
                     </td>
-                    <td className="py-2 px-2 text-right font-num text-[var(--status-ok)]">
+                    <td className="py-2 px-0.5 sm:px-2 text-right font-num text-[var(--status-ok)]">
                       {p.kills}
                     </td>
-                    <td className="py-2 px-2 text-right font-num text-[var(--text-muted)]">
+                    <td className="py-2 px-0.5 sm:px-2 text-right font-num text-[var(--text-muted)]">
                       {p.deaths}
                     </td>
-                    <td className="py-2 px-2 text-right font-num text-[var(--text-secondary)]">
+                    <td className="py-2 px-0.5 sm:px-2 text-right font-num text-[var(--text-secondary)]">
                       {p.siegeHits}
                     </td>
-                    <td className="py-2 px-2 text-right font-num text-[var(--text-secondary)]">
+                    <td className="py-2 px-0.5 sm:px-2 text-right font-num text-[var(--text-secondary)]">
                       {p.feathersUsed}
                     </td>
-                    <td className="py-2 pl-2 text-right font-num text-[var(--text-secondary)]">
+                    <td className="py-2 px-0.5 sm:pl-2 text-right font-num text-[var(--text-secondary)]">
                       {p.serumsUsed}
                     </td>
                   </tr>
@@ -373,8 +425,8 @@ export function SettlementModal({
           )}
         </div>
 
-        {/* Footer: Balance Analytics Export & Replay Actions (NO reward mail simulation) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-6 py-3.5">
+        {/* Footer: Balance Analytics Export & Replay Actions (Desktop only; portrait uses compact top bar) */}
+        <div className="hidden sm:flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-6 py-3.5 shrink-0">
           <div className="flex flex-wrap items-center gap-2">
             <button
               id="btn-export-analytics-json"
