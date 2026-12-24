@@ -127,6 +127,7 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
     kind: TacticalOrderKind
     buildingId: string
   } | null>(null)
+  const [dismissedDeathKey, setDismissedDeathKey] = useState<string | null>(null)
 
   useEffect(() => {
     const mq = window.matchMedia('(orientation: portrait), (max-width: 1023px)')
@@ -147,6 +148,7 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
       setRunning(autoStart)
       setSettlementOpen(false)
       setSettlementReport(null)
+      setDismissedDeathKey(null)
       setSimVersion((v) => v + 1)
 
       if (activeFocusUnitId) {
@@ -1494,7 +1496,7 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
                     <div className="flex items-center justify-between">
                       <span className="text-[var(--text-secondary)]">
                         {focusUnit.serumRevivePending
-                          ? t('使用 [血清] 復活等待中')
+                          ? t('使用 [血清] 復活讀條中')
                           : focusUnit.respawnRemainingSeconds > 0
                             ? `${t('陣亡等待 [重生] 技能')}（${t('剩餘')} ${Math.max(0, rules.freeRespawnLimit - focusUnit.freeRespawnsUsed)}/${rules.freeRespawnLimit}）`
                             : `${t('[重生] 技能次數已耗盡')} (0/${rules.freeRespawnLimit})`}
@@ -1505,6 +1507,16 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
                         </span>
                       )}
                     </div>
+                    {focusUnit.serumRevivePending && (
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)] border border-[rgba(88,169,116,0.35)]">
+                        <div
+                          className="h-full bg-[var(--status-ok)] transition-all duration-150"
+                          style={{
+                            width: `${Math.max(0, Math.min(100, ((2 - focusUnit.respawnRemainingSeconds) / 2) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    )}
                     {focusUnit.serums > 0 && !focusUnit.serumRevivePending && (
                       <button
                         id="btn-spectate-instant-serum"
@@ -1512,14 +1524,14 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
                         onClick={() =>
                           sendPlayerCommand(
                             { type: 'USE_SERUM', unitId: focusUnit.id },
-                            `已使用 [血清]，等待 2 秒後即可復活（剩餘 ${Math.max(0, focusUnit.serums - 1)} 支）`,
+                            `已使用 [血清]，復活讀條 2 秒中（剩餘 ${Math.max(0, focusUnit.serums - 1)} 支）`,
                           )
                         }
                         className="flex w-full items-center justify-center gap-1.5 rounded border border-[rgba(88,169,116,0.45)] bg-[rgba(88,169,116,0.16)] px-2 py-1 text-[11px] font-semibold text-[var(--status-ok)] hover:bg-[rgba(88,169,116,0.26)] cursor-pointer"
                       >
                         <HeartPulse className="h-3.5 w-3.5" />
                         <span>
-                          {t('使用 [血清] 復活')}（{t('等待 2s')} · {t('剩餘')} {focusUnit.serums}）
+                          {t('使用 [血清] 復活')}（{t('2s 讀條')} · {t('剩餘')} {focusUnit.serums}）
                         </span>
                       </button>
                     )}
@@ -1864,6 +1876,106 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
           onClose={() => setSpecificMemberModal(null)}
         />
       )}
+
+      {/* Spectated Player Death & Serum Confirmation / 2-Second Progress Bar Modal */}
+      {focusUnit &&
+        focusClub &&
+        !focusClub.eliminated &&
+        focusUnit.status === 'dead' &&
+        (focusUnit.serumRevivePending ||
+          dismissedDeathKey !== `${focusUnit.id}:${focusUnit.deaths}`) && (() => {
+          const remainingFree = Math.max(0, rules.freeRespawnLimit - focusUnit.freeRespawnsUsed)
+          const waitSecs = Math.ceil(focusUnit.respawnRemainingSeconds)
+          const serumPct = Math.max(
+            0,
+            Math.min(100, ((2 - focusUnit.respawnRemainingSeconds) / 2) * 100),
+          )
+          const deathKey = `${focusUnit.id}:${focusUnit.deaths}`
+
+          return (
+            <div
+              id="spectate-death-serum-modal"
+              role="dialog"
+              aria-modal="true"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+            >
+              <div className="w-full max-w-md rounded-2xl border border-[var(--border-default)] bg-[#14191d] p-5 text-[#ece8df] shadow-2xl space-y-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[rgba(233,87,67,0.18)] text-[#ff9385]">
+                    {focusUnit.serumRevivePending ? (
+                      <HeartPulse className="h-5 w-5 text-[#7ae09c]" />
+                    ) : (
+                      <Skull className="h-5 w-5" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-white">
+                      {focusUnit.serumRevivePending
+                        ? t('血清復活讀條中')
+                        : `${t(focusUnit.name)} — ${t('已陣亡')}`}
+                    </h3>
+                    <p className="text-[11px] text-[#9fa5ac]">
+                      {t(focusClub.name)} · {t('剩餘血清')} {focusUnit.serums}
+                    </p>
+                  </div>
+                </div>
+
+                {focusUnit.serumRevivePending ? (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-[#cfd4d8]">{t('正在注射 [血清]，2 秒後復活...')}</span>
+                      <span className="font-num font-bold text-[#7ae09c]">
+                        {focusUnit.respawnRemainingSeconds.toFixed(1)}s
+                      </span>
+                    </div>
+                    <div className="h-3 w-full overflow-hidden rounded-full bg-[#1e2428] border border-[rgba(88,169,116,0.45)]">
+                      <div
+                        className="h-full bg-gradient-to-r from-[#2e7d47] to-[#58c47c] transition-all duration-150"
+                        style={{ width: `${serumPct}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-sm leading-relaxed text-[#ece8df]">
+                      {remainingFree > 0
+                        ? t(
+                            `你已陣亡，等待${waitSecs}秒後可重生 (重生剩餘次數:${remainingFree}/${rules.freeRespawnLimit})。是否使用血清?`,
+                          )
+                        : t(
+                            `你已陣亡，免費重生次數已用盡 (重生剩餘次數:0/${rules.freeRespawnLimit})。是否使用血清?`,
+                          )}
+                    </p>
+                    <div className="flex items-center justify-end gap-2.5 pt-1">
+                      <button
+                        id="btn-death-modal-no"
+                        type="button"
+                        onClick={() => setDismissedDeathKey(deathKey)}
+                        className="rounded-lg border border-white/15 bg-[#20262b] px-4 py-2 text-xs font-semibold text-[#cfd4d8] hover:bg-[#2c343b] hover:text-white cursor-pointer"
+                      >
+                        {t('否')}
+                      </button>
+                      <button
+                        id="btn-death-modal-yes"
+                        type="button"
+                        disabled={focusUnit.serums <= 0}
+                        onClick={() =>
+                          sendPlayerCommand(
+                            { type: 'USE_SERUM', unitId: focusUnit.id },
+                            `已使用 [血清]，復活讀條 2 秒中（剩餘 ${Math.max(0, focusUnit.serums - 1)} 支）`,
+                          )
+                        }
+                        className="rounded-lg bg-[#2e7d47] px-5 py-2 text-xs font-bold text-white hover:bg-[#389455] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        {t('是')}（{t('血清')} {focusUnit.serums}）
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )
+        })()}
 
       {/* Dual Leaderboard & Balance Analytics Settlement Modal (No Reward Mail) */}
       <SettlementModal
