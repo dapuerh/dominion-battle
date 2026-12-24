@@ -321,7 +321,10 @@ export class SimulationEngine {
     this.mapTiles = mapTiles
     this.tileLookup = buildTileLookup(mapTiles)
     this.graph = buildBuildingAdjacencyGraph(mapTiles)
-    this.matchmaking = runMatchmaking(clubsConfig, mapTiles, rules.matchmakingDistanceMode)
+    this.matchmaking = runMatchmaking(clubsConfig, mapTiles, rules.matchmakingDistanceMode, {
+      randomizeWithinRings: Boolean(rules.randomizeClubHallPlacement),
+      rngSeed: rules.rngSeed,
+    })
     this.rng = new SeededRng(rules.rngSeed)
     this.controlledUnitId = options.controlledUnitId ?? null
     this.aiEnabled = options.aiEnabled ?? true

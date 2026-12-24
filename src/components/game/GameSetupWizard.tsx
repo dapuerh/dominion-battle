@@ -41,6 +41,7 @@ export function GameSetupWizard({ onOpenJsonPresets, onImportCsv }: GameSetupWiz
 
   const setLanguage = useConfigStore((s) => s.setLanguage)
   const setAppMode = useConfigStore((s) => s.setAppMode)
+  const updateRules = useConfigStore((s) => s.updateRules)
   const setPlayerControlTarget = useConfigStore((s) => s.setPlayerControlTarget)
   const setClubDiplomacy = useConfigStore((s) => s.setClubDiplomacy)
   const setDiplomacyBatch = useConfigStore((s) => s.setDiplomacyBatch)
@@ -51,8 +52,12 @@ export function GameSetupWizard({ onOpenJsonPresets, onImportCsv }: GameSetupWiz
 
   const rankedClubs = useMemo(() => rankAllClubs(clubs), [clubs])
   const matchmaking = useMemo(
-    () => runMatchmaking(clubs, mapTiles, rules.matchmakingDistanceMode),
-    [clubs, mapTiles, rules.matchmakingDistanceMode],
+    () =>
+      runMatchmaking(clubs, mapTiles, rules.matchmakingDistanceMode, {
+        randomizeWithinRings: Boolean(rules.randomizeClubHallPlacement),
+        rngSeed: rules.rngSeed,
+      }),
+    [clubs, mapTiles, rules.matchmakingDistanceMode, rules.randomizeClubHallPlacement, rules.rngSeed],
   )
 
   const selectedClub =
@@ -236,6 +241,39 @@ export function GameSetupWizard({ onOpenJsonPresets, onImportCsv }: GameSetupWiz
             <FileSpreadsheet className="h-3.5 w-3.5" />
             <span>{t('匯入 CSV')}</span>
           </button>
+          <div className="flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-0.5 text-xs">
+            <span className="text-[11px] text-[var(--text-secondary)]">
+              {t('社團位置隨機分配')}
+            </span>
+            <button
+              id="btn-setup-random-hall-on"
+              type="button"
+              onClick={() => {
+                let nextSeed = Math.floor(Math.random() * 89999999) + 10000000
+                if (nextSeed === rules.rngSeed) nextSeed += 7919
+                updateRules({ randomizeClubHallPlacement: true, rngSeed: nextSeed })
+              }}
+              className={`rounded px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
+                rules.randomizeClubHallPlacement
+                  ? 'bg-[var(--accent-gold)] text-[#12100c]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {t('開啟')}
+            </button>
+            <button
+              id="btn-setup-random-hall-off"
+              type="button"
+              onClick={() => updateRules({ randomizeClubHallPlacement: false })}
+              className={`rounded px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
+                !rules.randomizeClubHallPlacement
+                  ? 'bg-[var(--bg-elevated)] text-[var(--accent-gold)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {t('關閉')}
+            </button>
+          </div>
         </div>
 
         {/* Dynamic 3-Step or 4-Step Indicator */}

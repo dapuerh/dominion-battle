@@ -2,6 +2,7 @@ import { COLOR_RING_META, getColorRingForRank } from './defaults'
 import { hexDistance } from './hexMath'
 import { buildTileLookup, findShortestPath } from './pathfinding'
 import { rankAllClubs } from './clubs'
+import { SeededRng } from './rng'
 import type {
   ClubConfig,
   ColorRing,
@@ -9,6 +10,13 @@ import type {
   MatchmakingDistanceMode,
   RankedClub,
 } from './types'
+
+export interface MatchmakingOptions {
+  /** When true, randomly assigns each club to a hall strictly within its designated color ring (skipping power-gap distance rules) */
+  randomizeWithinRings?: boolean
+  /** Deterministic seed used when randomizeWithinRings is true */
+  rngSeed?: number
+}
 
 export interface HallNode {
   buildingId: string
@@ -41,7 +49,7 @@ export interface MatchmakingCandidateLog {
 
 export interface MatchmakingStepLog {
   stepNumber: number
-  phase: 'pair_1_2' | 'triple_3_16' | 'final_17_20'
+  phase: 'pair_1_2' | 'triple_3_16' | 'final_17_20' | 'random_within_rings'
   title: string
   targetRanks: number[]
   summary: string
@@ -172,9 +180,83 @@ export function runMatchmaking(
   clubs: readonly ClubConfig[],
   tiles: readonly HexTileConfig[],
   distanceMode: MatchmakingDistanceMode = 'hex',
+  options?: MatchmakingOptions,
 ): MatchmakingResult {
   const rankedClubs: RankedClub[] = rankAllClubs(clubs)
   const { hallsByRing, allHalls, warnings } = extractRingHalls(tiles)
+
+  // Random-within-color-ring mode: strictly keep the 4 color rings by rank (1..20),
+  // but shuffle hall assignments randomly inside each color ring (ignoring power-gap distance rules).
+  if (options?.randomizeWithinRings) {
+    const rng = new SeededRng(((options.rngSeed ?? 20260401) ^ 0x9e3779b9) >>> 0)
+    const shuffledByRing: Record<ColorRing, HallNode[]> = {
+      red: rng.shuffle(hallsByRing.red),
+      lightblue: rng.shuffle(hallsByRing.lightblue),
+      mint: rng.shuffle(hallsByRing.mint),
+      yellow: rng.shuffle(hallsByRing.yellow),
+    }
+    const cursorByRing: Record<ColorRing, number> = {
+      red: 0,
+      lightblue: 0,
+      mint: 0,
+      yellow: 0,
+    }
+    const assignments: HallAssignment[] = []
+    const assignmentByHallId: Record<string, HallAssignment> = {}
+    const assignmentByClubId: Record<string, HallAssignment> = {}
+    const steps: MatchmakingStepLog[] = []
+
+    for (const rc of rankedClubs) {
+      const ring = getColorRingForRank(rc.rank)
+      const hall = shuffledByRing[ring][cursorByRing[ring]]
+      if (!hall) continue
+      cursorByRing[ring] += 1
+      const assignment: HallAssignment = {
+        clubId: rc.club.id,
+        clubName: rc.club.name,
+        clubColor: rc.club.color,
+        rank: rc.rank,
+        totalPower: rc.totalPower,
+        ring,
+        hall,
+      }
+      assignments.push(assignment)
+      assignmentByHallId[hall.buildingId] = assignment
+      assignmentByClubId[rc.club.id] = assignment
+    }
+
+    for (const ring of ALL_RINGS) {
+      const ringAssignments = assignments.filter((a) => a.ring === ring)
+      steps.push({
+        stepNumber: steps.length + 1,
+        phase: 'random_within_rings',
+        title: `${COLOR_RING_META[ring].label} 隨機分配（嚴格依色圈）`,
+        targetRanks: ringAssignments.map((a) => a.rank),
+        powerDetails: ringAssignments
+          .map((a) => `#${a.rank} ${a.clubName} → ${a.hall.name}`)
+          .join('；'),
+        summary: `已開啟社團位置隨機分配，不套用戰力差距離規則，僅於${COLOR_RING_META[ring].label}內隨機分配大廳。`,
+        chosenHallNames: ringAssignments.map((a) => a.hall.name),
+        candidates: ringAssignments.map((a) => ({
+          hallName: a.hall.name,
+          distPrev: 0,
+          targetRatioPrev: 0,
+          scoreError: 0,
+          chosen: true,
+        })),
+      })
+    }
+
+    return {
+      distanceMode,
+      assignments,
+      assignmentByHallId,
+      assignmentByClubId,
+      steps,
+      warnings,
+    }
+  }
+
   const distMap = buildHallDistanceMatrix(allHalls, tiles, distanceMode)
 
   const remainingByRing: Record<ColorRing, HallNode[]> = {

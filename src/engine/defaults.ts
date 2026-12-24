@@ -107,6 +107,7 @@ export function createDefaultRules(): GameRulesConfig {
       dorm: { ...DEFAULT_BUILDING_SPECS.dorm },
     },
     matchmakingDistanceMode: 'hex',
+    randomizeClubHallPlacement: false,
     rngSeed: 20260401,
   }
 }

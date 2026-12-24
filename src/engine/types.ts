@@ -137,6 +137,8 @@ export interface GameRulesConfig {
 
   buildings: Record<BuildingType, BuildingSpec>
   matchmakingDistanceMode: MatchmakingDistanceMode
+  /** When true, randomly shuffles Club Hall placements strictly within each of the 4 color rings (skipping power-gap distance weighting) */
+  randomizeClubHallPlacement?: boolean
   rngSeed: number
 }
 

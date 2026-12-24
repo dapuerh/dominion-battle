@@ -163,7 +163,14 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
 
   useEffect(() => {
     resetSimulation(false)
-  }, [clubs, mapTiles, rules.rngSeed, rules.matchmakingDistanceMode, diplomacyConfig]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [
+    clubs,
+    mapTiles,
+    rules.rngSeed,
+    rules.matchmakingDistanceMode,
+    rules.randomizeClubHallPlacement,
+    diplomacyConfig,
+  ]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sync controlledUnitId when toggling between play & spectate or switching POV character
   useEffect(() => {
@@ -681,6 +688,53 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
             <RefreshCw className="h-3.5 w-3.5" />
             <span>{t('刷新戰力')}</span>
           </button>
+
+          {/* Club Hall Random Placement Toggle ([社團位置隨機分配] [開啟] [關閉]) */}
+          <div
+            className="flex items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-0.5 text-xs"
+            title={t('開啟時不套用戰力差距離規則，僅嚴格依四色圈於各色圈內隨機分配大廳位置；關閉時套用常規規則')}
+          >
+            <span className="text-[11px] font-medium text-[var(--text-secondary)] whitespace-nowrap">
+              {t('社團位置隨機分配')}
+            </span>
+            <button
+              id="btn-random-hall-on"
+              type="button"
+              onClick={() => {
+                setRunning(false)
+                let nextSeed = Math.floor(Math.random() * 89999999) + 10000000
+                if (nextSeed === rules.rngSeed) nextSeed += 7919
+                updateRules({ randomizeClubHallPlacement: true, rngSeed: nextSeed })
+                onNotify(
+                  t(`已開啟「社團位置隨機分配」（嚴格依四色圈內隨機落位，Seed ${nextSeed}）`),
+                  'ok',
+                )
+              }}
+              className={`rounded px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                rules.randomizeClubHallPlacement
+                  ? 'bg-[var(--accent-gold)] text-[#12100c]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {t('開啟')}
+            </button>
+            <button
+              id="btn-random-hall-off"
+              type="button"
+              onClick={() => {
+                setRunning(false)
+                updateRules({ randomizeClubHallPlacement: false })
+                onNotify(t('已關閉「社團位置隨機分配」，恢復套用常規戰力差距離落位規則'), 'ok')
+              }}
+              className={`rounded px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                !rules.randomizeClubHallPlacement
+                  ? 'bg-[var(--bg-elevated)] text-[var(--accent-gold)] border border-[rgba(214,164,75,0.4)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {t('關閉')}
+            </button>
+          </div>
 
           {/* Speed Selector */}
           <div className="flex items-center rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] p-0.5 text-xs">

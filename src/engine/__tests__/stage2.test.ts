@@ -107,4 +107,45 @@ describe('Stage 2 Hex Map, Pathfinding & Matchmaking Engine', () => {
     expect(pathResult.assignments).toHaveLength(20)
     expect(pathResult.warnings).toHaveLength(0)
   })
+
+  it('randomly shuffles club halls strictly within each of the 4 color rings when randomizeWithinRings is enabled', () => {
+    const tiles = createDefaultMapTiles()
+    const clubs = generateClubsPreset('superpower', 20260401, 40)
+
+    const randA = runMatchmaking(clubs, tiles, 'hex', {
+      randomizeWithinRings: true,
+      rngSeed: 111111,
+    })
+    const randASame = runMatchmaking(clubs, tiles, 'hex', {
+      randomizeWithinRings: true,
+      rngSeed: 111111,
+    })
+    const randB = runMatchmaking(clubs, tiles, 'hex', {
+      randomizeWithinRings: true,
+      rngSeed: 999999,
+    })
+
+    for (const res of [randA, randB]) {
+      expect(res.assignments).toHaveLength(20)
+      expect(res.steps).toHaveLength(4)
+      expect(res.steps.every((s) => s.phase === 'random_within_rings')).toBe(true)
+
+      const usedHalls = new Set<string>()
+      for (const a of res.assignments) {
+        expect(usedHalls.has(a.hall.buildingId)).toBe(false)
+        usedHalls.add(a.hall.buildingId)
+        // Strict 4-color-ring compliance (Red: 1,5,9,13,17; Lightblue: 2,6,10,14,18; Mint: 3,7,11,15,19; Yellow: 4,8,12,16,20)
+        expect(COLOR_RING_META[a.ring].ranks).toContain(a.rank)
+        expect(COLOR_RING_META[a.ring].halls).toContain(a.hall.name)
+      }
+    }
+
+    // Same seed is deterministic; different seeds produce different hall placements
+    expect(randA.assignments.map((a) => a.hall.buildingId)).toEqual(
+      randASame.assignments.map((a) => a.hall.buildingId),
+    )
+    expect(randA.assignments.map((a) => a.hall.buildingId)).not.toEqual(
+      randB.assignments.map((a) => a.hall.buildingId),
+    )
+  })
 })

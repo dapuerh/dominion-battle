@@ -26,6 +26,8 @@ export function MatchmakingTab({ onNotify }: MatchmakingTabProps) {
   const clubs = useConfigStore((s) => s.clubs)
   const mapTiles = useConfigStore((s) => s.mapTiles)
   const distanceMode = useConfigStore((s) => s.rules.matchmakingDistanceMode)
+  const randomizeClubHallPlacement = useConfigStore((s) => s.rules.randomizeClubHallPlacement)
+  const rngSeed = useConfigStore((s) => s.rules.rngSeed)
   const updateRules = useConfigStore((s) => s.updateRules)
 
   const [runNonce, setRunNonce] = useState(0)
@@ -35,9 +37,13 @@ export function MatchmakingTab({ onNotify }: MatchmakingTabProps) {
   const [focusCoord, setFocusCoord] = useState<{ q: number; r: number; nonce: number } | null>(null)
 
   const result: MatchmakingResult = useMemo(
-    () => runMatchmaking(clubs, mapTiles, distanceMode),
+    () =>
+      runMatchmaking(clubs, mapTiles, distanceMode, {
+        randomizeWithinRings: Boolean(randomizeClubHallPlacement),
+        rngSeed,
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clubs, mapTiles, distanceMode, runNonce],
+    [clubs, mapTiles, distanceMode, randomizeClubHallPlacement, rngSeed, runNonce],
   )
 
   const handleRunAlgorithm = () => {
