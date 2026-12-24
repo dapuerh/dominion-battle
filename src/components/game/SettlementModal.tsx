@@ -105,15 +105,6 @@ export function SettlementModal({
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
-              id="btn-settlement-replay-compact"
-              type="button"
-              title={t('同種子重跑對局')}
-              onClick={onReplaySameSeed}
-              className="flex h-7 w-7 items-center justify-center rounded border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent-gold)] cursor-pointer"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-            <button
               id="btn-settlement-exit-compact"
               type="button"
               onClick={onClose}

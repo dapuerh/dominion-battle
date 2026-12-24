@@ -12,7 +12,6 @@ import {
   HeartPulse,
   Pause,
   Play,
-  RefreshCw,
   RotateCcw,
   Route,
   Shield,
@@ -81,7 +80,6 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
   const diplomacy = useConfigStore((s) => s.diplomacy)
   const attackPriorityClubIds = useConfigStore((s) => s.attackPriorityClubIds)
   const updateRules = useConfigStore((s) => s.updateRules)
-  const refreshClubPowersAndSeed = useConfigStore((s) => s.refreshClubPowersAndSeed)
   const setAppMode = useConfigStore((s) => s.setAppMode)
   const playerControlClubId = useConfigStore((s) => s.playerControlClubId)
   const playerControlMemberId = useConfigStore((s) => s.playerControlMemberId)
@@ -926,24 +924,6 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>{t('重置')}</span>
-          </button>
-
-          <button
-            id="btn-refresh-powers"
-            type="button"
-            title={t('刷新全體社團玩家戰力、依四色圈匹配規則重新分配大廳位置並刷新種子碼')}
-            onClick={() => {
-              setRunning(false)
-              const nextSeed = refreshClubPowersAndSeed()
-              onNotify(
-                t(`已刷新社團玩家戰力、重新匹配大廳位置並更新種子碼（Seed ${nextSeed}）`),
-                'ok',
-              )
-            }}
-            className="flex items-center gap-1.5 rounded-md border border-[rgba(88,169,116,0.45)] bg-[rgba(88,169,116,0.14)] px-2.5 py-1.5 text-xs font-semibold text-[#7ae09c] hover:bg-[rgba(88,169,116,0.24)] transition-colors cursor-pointer"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>{t('刷新戰力')}</span>
           </button>
 
           {/* Club Hall Random Placement Toggle ([社團位置隨機分配] [開啟] [關閉]) */}
