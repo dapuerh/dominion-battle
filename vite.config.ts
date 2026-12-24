@@ -48,6 +48,34 @@ function scanJsonPresets(jsonDir: string): JsonPresetManifestEntry[] {
   })
 }
 
+interface CsvPresetManifestEntry {
+  filename: string
+  title: string
+  size: number
+  updatedAt: string
+}
+
+function scanCsvPresets(csvDir: string): CsvPresetManifestEntry[] {
+  if (!fs.existsSync(csvDir)) {
+    fs.mkdirSync(csvDir, { recursive: true })
+  }
+  const entries = fs
+    .readdirSync(csvDir, { withFileTypes: true })
+    .filter((d) => d.isFile() && d.name.toLowerCase().endsWith('.csv'))
+    .sort((a, b) => a.name.localeCompare(b.name))
+
+  return entries.map((d) => {
+    const fullPath = path.join(csvDir, d.name)
+    const stat = fs.statSync(fullPath)
+    return {
+      filename: d.name,
+      title: d.name.replace(/\.csv$/i, ''),
+      size: stat.size,
+      updatedAt: stat.mtime.toISOString(),
+    }
+  })
+}
+
 function jsonPresetsPlugin(): Plugin {
   let rootDir = process.cwd()
   let outDir = 'dist'
@@ -61,39 +89,74 @@ function jsonPresetsPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const rawUrl = req.url?.split('?')[0] ?? ''
-        if (!rawUrl.startsWith('/json/')) {
-          return next()
-        }
-        const jsonDir = path.resolve(rootDir, 'json')
-        const rel = decodeURIComponent(rawUrl.slice('/json/'.length))
 
-        if (rel === 'index.json') {
-          const files = scanJsonPresets(jsonDir)
+        if (rawUrl.startsWith('/json/')) {
+          const jsonDir = path.resolve(rootDir, 'json')
+          const rel = decodeURIComponent(rawUrl.slice('/json/'.length))
+
+          if (rel === 'index.json') {
+            const files = scanJsonPresets(jsonDir)
+            res.statusCode = 200
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.setHeader('Cache-Control', 'no-store')
+            res.end(JSON.stringify({ files }, null, 2))
+            return
+          }
+
+          if (!rel || rel.includes('/') || rel.includes('\\') || !rel.toLowerCase().endsWith('.json')) {
+            res.statusCode = 404
+            res.end('Not found')
+            return
+          }
+
+          const filePath = path.resolve(jsonDir, rel)
+          if (!filePath.startsWith(jsonDir + path.sep) || !fs.existsSync(filePath)) {
+            res.statusCode = 404
+            res.end('Not found')
+            return
+          }
+
           res.statusCode = 200
           res.setHeader('Content-Type', 'application/json; charset=utf-8')
           res.setHeader('Cache-Control', 'no-store')
-          res.end(JSON.stringify({ files }, null, 2))
+          res.end(fs.readFileSync(filePath))
           return
         }
 
-        // Prevent path traversal; only allow single-segment .json filenames
-        if (!rel || rel.includes('/') || rel.includes('\\') || !rel.toLowerCase().endsWith('.json')) {
-          res.statusCode = 404
-          res.end('Not found')
+        if (rawUrl.startsWith('/csv/')) {
+          const csvDir = path.resolve(rootDir, 'csv')
+          const rel = decodeURIComponent(rawUrl.slice('/csv/'.length))
+
+          if (rel === 'index.json') {
+            const files = scanCsvPresets(csvDir)
+            res.statusCode = 200
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.setHeader('Cache-Control', 'no-store')
+            res.end(JSON.stringify({ files }, null, 2))
+            return
+          }
+
+          if (!rel || rel.includes('/') || rel.includes('\\') || !rel.toLowerCase().endsWith('.csv')) {
+            res.statusCode = 404
+            res.end('Not found')
+            return
+          }
+
+          const filePath = path.resolve(csvDir, rel)
+          if (!filePath.startsWith(csvDir + path.sep) || !fs.existsSync(filePath)) {
+            res.statusCode = 404
+            res.end('Not found')
+            return
+          }
+
+          res.statusCode = 200
+          res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+          res.setHeader('Cache-Control', 'no-store')
+          res.end(fs.readFileSync(filePath))
           return
         }
 
-        const filePath = path.resolve(jsonDir, rel)
-        if (!filePath.startsWith(jsonDir + path.sep) || !fs.existsSync(filePath)) {
-          res.statusCode = 404
-          res.end('Not found')
-          return
-        }
-
-        res.statusCode = 200
-        res.setHeader('Content-Type', 'application/json; charset=utf-8')
-        res.setHeader('Cache-Control', 'no-store')
-        res.end(fs.readFileSync(filePath))
+        return next()
       })
     },
     writeBundle() {
@@ -101,13 +164,27 @@ function jsonPresetsPlugin(): Plugin {
       const distJsonDir = path.resolve(rootDir, outDir, 'json')
       fs.mkdirSync(distJsonDir, { recursive: true })
 
-      const files = scanJsonPresets(jsonDir)
-      for (const entry of files) {
+      const jsonFiles = scanJsonPresets(jsonDir)
+      for (const entry of jsonFiles) {
         fs.copyFileSync(path.join(jsonDir, entry.filename), path.join(distJsonDir, entry.filename))
       }
       fs.writeFileSync(
         path.join(distJsonDir, 'index.json'),
-        JSON.stringify({ files }, null, 2) + '\n',
+        JSON.stringify({ files: jsonFiles }, null, 2) + '\n',
+        'utf-8',
+      )
+
+      const csvDir = path.resolve(rootDir, 'csv')
+      const distCsvDir = path.resolve(rootDir, outDir, 'csv')
+      fs.mkdirSync(distCsvDir, { recursive: true })
+
+      const csvFiles = scanCsvPresets(csvDir)
+      for (const entry of csvFiles) {
+        fs.copyFileSync(path.join(csvDir, entry.filename), path.join(distCsvDir, entry.filename))
+      }
+      fs.writeFileSync(
+        path.join(distCsvDir, 'index.json'),
+        JSON.stringify({ files: csvFiles }, null, 2) + '\n',
         'utf-8',
       )
     },

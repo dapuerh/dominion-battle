@@ -208,6 +208,10 @@ export interface BuildingVisualState {
   containsControlledUnit: boolean
   /** Diplomatic relation tag for Club Halls relative to focusClub: [本社團] / [盟友] / [中立] / [敵對] */
   hallRelationToFocus?: 'self' | 'ally' | 'neutral' | 'hostile'
+  /** Club name & total BASE power (not effective power) shown above Club Spawn buildings */
+  hallClubName?: string
+  hallClubTotalBasePower?: number
+  hallClubColor?: string
   /** True when this building is the focusClub's own Club Hall and is currently under enemy attack */
   isFocusHallUnderAttack?: boolean
 }
@@ -3328,9 +3332,18 @@ export class SimulationEngine {
       }
 
       let hallRelationToFocus: BuildingVisualState['hallRelationToFocus']
+      let hallClubName: string | undefined
+      let hallClubTotalBasePower: number | undefined
+      let hallClubColor: string | undefined
       if (b.type === 'club_hall') {
         const hallClubId = b.ownerClubId ?? b.homeClubId
         if (hallClubId) {
+          const hallClub = this.clubs[hallClubId]
+          if (hallClub) {
+            hallClubName = hallClub.name
+            hallClubTotalBasePower = hallClub.totalBasePower
+            hallClubColor = hallClub.color
+          }
           if (this.diplomacy) {
             hallRelationToFocus = getClubRelationToFocus(hallClubId, this.diplomacy)
           } else if (focusClubId) {
@@ -3359,6 +3372,9 @@ export class SimulationEngine {
           !this.phase2Active && b.type === 'club_hall' && b.ownerClubId !== null,
         containsControlledUnit: focusBuildingId === bId,
         hallRelationToFocus,
+        hallClubName,
+        hallClubTotalBasePower,
+        hallClubColor,
         isFocusHallUnderAttack: Boolean(homeHallAlert && b.id === homeHallAlert.hallId),
       }
     }

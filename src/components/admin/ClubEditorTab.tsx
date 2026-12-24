@@ -21,7 +21,7 @@ import {
 } from '../../engine'
 import type { ColorRing, RankedMember } from '../../engine'
 import { useConfigStore } from '../../store/useConfigStore'
-import { downloadCsvFile, formatNumber } from '../../utils/io'
+import { downloadCsvFile, formatClubPowerYi, formatNumber } from '../../utils/io'
 import { useT } from '../../utils/useT'
 import { CsvImportModal, GeneratorModal } from './ClubModals'
 import { ColorRingPill, RoleBadge } from './RoleBadge'
@@ -425,7 +425,7 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
                     <div className="flex items-center gap-2 shrink-0">
                       <ColorRingPill ring={rc.ring} compact />
                       <span className="font-num text-xs font-semibold text-[var(--text-primary)] w-24 text-right">
-                        {t(formatNumber(rc.totalPower))}
+                        {t(formatClubPowerYi(rc.totalPower))}
                       </span>
                     </div>
                   </div>
@@ -525,7 +525,7 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
                   <div className="text-right">
                     <div className="text-[11px] text-[var(--text-muted)]">{t('社團總戰力')}</div>
                     <div className="font-num text-2xl font-bold text-[var(--accent-gold)] leading-tight">
-                      {t(formatNumber(selectedRanked.totalPower))}
+                      {t(formatClubPowerYi(selectedRanked.totalPower))}
                     </div>
                     <div className="font-num text-xs text-[var(--text-secondary)]">
                       {t('人均')} {t(formatNumber(selectedRanked.avgPower))}

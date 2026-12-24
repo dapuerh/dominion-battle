@@ -15,6 +15,7 @@ import type {
   HexTileConfig,
 } from '../engine'
 import { drawBuildingIcon, drawTerrainDetail, getTileFillStyle } from './themes'
+import { formatClubPowerYi } from '../utils/io'
 import { useT } from '../utils/useT'
 
 export interface DistanceLinkOverlay {
@@ -577,10 +578,46 @@ export function HexMapCanvas({
         ctx.restore()
       }
 
-      // Club Hall Top Relation Tag: [本社團] / [盟友] / [中立] / [敵對]
+      // Club Hall Top Info: [本社團]/[盟友]/[中立]/[敵對] + Club Name & Total Base Power (in 億)
+      const hasHallClubBanner = Boolean(
+        battleSnapshot && b.type === 'club_hall' && bVis?.hallClubName,
+      )
       const hasHallRelationTag = Boolean(
         battleSnapshot && b.type === 'club_hall' && bVis?.hallRelationToFocus,
       )
+      const hallBannerBaseBottom = y - HEX_SIZE * 1.24
+      if (hasHallClubBanner && bVis?.hallClubName) {
+        const clubNameText = t(bVis.hallClubName)
+        const powerText = t(formatClubPowerYi(bVis.hallClubTotalBasePower ?? 0))
+        const bannerText = `${clubNameText} ${powerText}`
+        ctx.save()
+        ctx.font = '700 10px "Noto Sans TC", sans-serif'
+        const tw = ctx.measureText(bannerText).width
+        const bw = tw + 12
+        const bh = 16
+        const bx = x - bw / 2
+        const by = hallBannerBaseBottom - bh
+        ctx.fillStyle = 'rgba(14, 17, 21, 0.93)'
+        ctx.beginPath()
+        ctx.roundRect(bx, by, bw, bh, 4)
+        ctx.fill()
+        ctx.strokeStyle = bVis.hallClubColor ?? bVis.ownerColor ?? '#94a3b8'
+        ctx.lineWidth = 1.4
+        ctx.stroke()
+
+        // Draw Club Name in crisp off-white and 億 power in gold
+        const nameWidth = ctx.measureText(clubNameText).width
+        const spaceWidth = ctx.measureText(' ').width
+        const startX = x - tw / 2
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillStyle = '#f3efe6'
+        ctx.fillText(clubNameText, startX, by + bh / 2 + 0.5)
+        ctx.fillStyle = '#fde047'
+        ctx.fillText(powerText, startX + nameWidth + spaceWidth, by + bh / 2 + 0.5)
+        ctx.restore()
+      }
+
       if (hasHallRelationTag && bVis?.hallRelationToFocus) {
         const relStyle =
           bVis.hallRelationToFocus === 'self'
@@ -596,7 +633,9 @@ export function HexMapCanvas({
         const bw = tw + 10
         const bh = 16
         const bx = x - bw / 2
-        const by = y - HEX_SIZE * 1.18 - bh / 2
+        const by = hasHallClubBanner
+          ? hallBannerBaseBottom - 16 - 3 - bh
+          : hallBannerBaseBottom - bh
         ctx.fillStyle = relStyle.bg
         ctx.beginPath()
         ctx.roundRect(bx, by, bw, bh, 4)
@@ -623,7 +662,12 @@ export function HexMapCanvas({
         const tag = t('★ 我方角色')
         ctx.font = '700 10.5px "Noto Sans TC", sans-serif'
         const tw = ctx.measureText(tag).width
-        const tagY = hasHallRelationTag ? y - HEX_SIZE * 2.02 : y - HEX_SIZE * 1.62
+        const tagY =
+          hasHallRelationTag && hasHallClubBanner
+            ? hallBannerBaseBottom - 16 - 3 - 16 - 3 - 17
+            : hasHallRelationTag || hasHallClubBanner
+              ? hallBannerBaseBottom - 16 - 3 - 17
+              : hallBannerBaseBottom - 17
         ctx.fillStyle = 'rgba(20, 16, 8, 0.94)'
         ctx.beginPath()
         ctx.roundRect(x - tw / 2 - 6, tagY, tw + 12, 17, 4)

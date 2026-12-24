@@ -14,6 +14,7 @@ import { HomeScreen } from './components/game/HomeScreen'
 import { GameSetupWizard } from './components/game/GameSetupWizard'
 import { BattleArena } from './components/game/BattleArena'
 import { JsonPresetModal, ParamFileErrorModal } from './components/common/JsonPresetModal'
+import { CsvPresetModal } from './components/common/CsvPresetModal'
 
 const ADMIN_TABS: {
   id: AdminTab
@@ -36,6 +37,7 @@ export default function App() {
 
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'error' } | null>(null)
   const [jsonModalOpen, setJsonModalOpen] = useState(false)
+  const [csvModalOpen, setCsvModalOpen] = useState(false)
   const [paramErrorFile, setParamErrorFile] = useState<{ open: boolean; filename?: string }>({
     open: false,
   })
@@ -53,7 +55,7 @@ export default function App() {
   }, [])
 
   const openCsvImport = useCallback(() => {
-    csvFileInputRef.current?.click()
+    setCsvModalOpen(true)
   }, [])
 
   const showParamFileError = useCallback((filename?: string) => {
@@ -116,6 +118,12 @@ export default function App() {
         open={jsonModalOpen}
         onClose={() => setJsonModalOpen(false)}
         onLoaded={handlePresetLoaded}
+        onInvalidFile={showParamFileError}
+      />
+      <CsvPresetModal
+        open={csvModalOpen}
+        onClose={() => setCsvModalOpen(false)}
+        onLoaded={(msg) => notify(msg, 'ok')}
         onInvalidFile={showParamFileError}
       />
       <ParamFileErrorModal

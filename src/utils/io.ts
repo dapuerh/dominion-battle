@@ -52,3 +52,17 @@ export function formatNumber(n: number): string {
   }
   return rounded.toLocaleString('zh-TW')
 }
+
+/**
+ * Formats club total base power strictly in 億 (100,000,000) units
+ * for Club Spawn map banners and Admin Editor club lists.
+ */
+export function formatClubPowerYi(n: number): string {
+  const safe = Math.max(0, Math.round(n))
+  if (safe === 0) return '0億'
+  const yi = safe / 100_000_000
+  if (yi >= 0.01) {
+    return `${parseFloat(yi.toFixed(2))}億`
+  }
+  return `${parseFloat(yi.toFixed(4))}億`
+}

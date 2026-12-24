@@ -195,7 +195,7 @@ describe('Stage 1 Core Engine', () => {
 
   it('imports 4-column CSV with 億/萬 power units, <40 empty slots, >40 ignore, and bidirectional Trad/Simp conversion', async () => {
     const { parsePowerValue } = await import('../clubs')
-    const { formatNumber } = await import('../../utils/io')
+    const { formatClubPowerYi, formatNumber } = await import('../../utils/io')
     const { localizeText } = await import('../../utils/i18n')
 
     // 1. Power parsing & display formatting
@@ -205,6 +205,10 @@ describe('Stage 1 Core Engine', () => {
     expect(parsePowerValue('110025万')).toBe(1_100_250_000)
     expect(formatNumber(11_000_000_000)).toBe('110億')
     expect(formatNumber(1_100_250_000)).toBe('110025萬')
+    expect(formatClubPowerYi(11_000_000_000)).toBe('110億')
+    expect(formatClubPowerYi(1_100_250_000)).toBe('11億')
+    expect(formatClubPowerYi(12_150_000_000)).toBe('121.5億')
+    expect(formatClubPowerYi(560_000)).toBe('0.0056億')
 
     // 2. Bidirectional Traditional <-> Simplified conversion
     expect(localizeText('苍穹骑士团', 'zh-TW')).toBe('蒼穹騎士團')
