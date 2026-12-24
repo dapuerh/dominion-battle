@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import {
   CheckCircle2,
   Download,
+  FolderOpen,
   Gamepad2,
   Globe,
   Hexagon,
@@ -17,6 +18,8 @@ import type { AppMode } from '../../engine'
 
 interface TopNavBarProps {
   onNotify: (msg: string, tone?: 'ok' | 'error') => void
+  onOpenJsonPresets: () => void
+  onInvalidParamFile: (filename?: string) => void
 }
 
 const MODE_OPTIONS: { id: AppMode; label: string; icon: typeof Settings2 }[] = [
@@ -26,7 +29,7 @@ const MODE_OPTIONS: { id: AppMode; label: string; icon: typeof Settings2 }[] = [
   { id: 'play', label: '單人模擬', icon: Gamepad2 },
 ]
 
-export function TopNavBar({ onNotify }: TopNavBarProps) {
+export function TopNavBar({ onNotify, onOpenJsonPresets, onInvalidParamFile }: TopNavBarProps) {
   const { t, language } = useT()
   const appMode = useConfigStore((s) => s.appMode)
   const setAppMode = useConfigStore((s) => s.setAppMode)
@@ -49,7 +52,7 @@ export function TopNavBar({ onNotify }: TopNavBarProps) {
     const bundle = exportConfigBundle()
     const stamp = new Date().toISOString().slice(0, 10)
     downloadJsonFile(`hex-dominion-config-${stamp}.json`, bundle)
-    onNotify(t('已匯出完整 JSON 配置檔（含 20 社團、地圖與全域規則）'), 'ok')
+    onNotify(t('已匯出完整 JSON 配置檔（可放入 json 資料夾重複讀取）'), 'ok')
   }
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -58,18 +61,19 @@ export function TopNavBar({ onNotify }: TopNavBarProps) {
     if (!file) return
     try {
       const text = await readFileAsText(file)
-      const parsed = JSON.parse(text)
+      if (!text.trim()) {
+        onInvalidParamFile(file.name)
+        return
+      }
+      const parsed: unknown = JSON.parse(text)
       const result = importConfigBundle(parsed)
       if (result.ok) {
         onNotify(`${t('成功匯入配置檔：')}${file.name}`, 'ok')
       } else {
-        onNotify(`${t('匯入失敗：')}${t(result.error ?? '')}`, 'error')
+        onInvalidParamFile(file.name)
       }
-    } catch (err) {
-      onNotify(
-        `${t('JSON 解析錯誤：')}${err instanceof Error ? err.message : t('格式無效')}`,
-        'error',
-      )
+    } catch {
+      onInvalidParamFile(file.name)
     }
   }
 
@@ -159,6 +163,17 @@ export function TopNavBar({ onNotify }: TopNavBarProps) {
           <span>{t('自動存檔')}</span>
           <span className="font-num">{savedTimeLabel}</span>
         </div>
+
+        <button
+          id="btn-nav-load-json"
+          type="button"
+          onClick={onOpenJsonPresets}
+          className="flex items-center gap-1.5 rounded-md border border-[rgba(214,164,75,0.4)] bg-[var(--accent-gold-soft)] px-2.5 py-1.5 text-xs font-medium text-[var(--accent-gold)] hover:bg-[rgba(214,164,75,0.22)] transition-colors cursor-pointer"
+          title={t('即時讀取 json 資料夾內的對局參數')}
+        >
+          <FolderOpen className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">{t('參數庫')}</span>
+        </button>
 
         <input
           ref={fileInputRef}

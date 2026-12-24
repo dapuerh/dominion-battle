@@ -11,6 +11,7 @@ import { RulesConfigTab } from './components/admin/RulesConfigTab'
 import { HomeScreen } from './components/game/HomeScreen'
 import { GameSetupWizard } from './components/game/GameSetupWizard'
 import { BattleArena } from './components/game/BattleArena'
+import { JsonPresetModal, ParamFileErrorModal } from './components/common/JsonPresetModal'
 
 const ADMIN_TABS: {
   id: AdminTab
@@ -30,6 +31,10 @@ export default function App() {
   const setAdminTab = useConfigStore((s) => s.setAdminTab)
 
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'error' } | null>(null)
+  const [jsonModalOpen, setJsonModalOpen] = useState(false)
+  const [paramErrorFile, setParamErrorFile] = useState<{ open: boolean; filename?: string }>({
+    open: false,
+  })
 
   useEffect(() => {
     document.title = t('領地爭奪戰 | 六角格 20 社團戰局模擬與後台系統')
@@ -39,23 +44,80 @@ export default function App() {
     setToast({ msg, tone })
   }, [])
 
+  const openJsonPresets = useCallback(() => {
+    setJsonModalOpen(true)
+  }, [])
+
+  const showParamFileError = useCallback((filename?: string) => {
+    setParamErrorFile({ open: true, filename })
+  }, [])
+
+  const handlePresetLoaded = useCallback(
+    (filename: string) => {
+      notify(`${t('成功讀取對局參數檔：')}${filename}`, 'ok')
+    },
+    [notify, t],
+  )
+
   useEffect(() => {
     if (!toast) return
     const timer = window.setTimeout(() => setToast(null), 3600)
     return () => window.clearTimeout(timer)
   }, [toast])
 
+  const globalOverlays = (
+    <>
+      <JsonPresetModal
+        open={jsonModalOpen}
+        onClose={() => setJsonModalOpen(false)}
+        onLoaded={handlePresetLoaded}
+        onInvalidFile={showParamFileError}
+      />
+      <ParamFileErrorModal
+        open={paramErrorFile.open}
+        filename={paramErrorFile.filename}
+        onClose={() => setParamErrorFile({ open: false })}
+      />
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-5 right-5 z-50 rounded-lg border px-4 py-2.5 text-xs font-medium shadow-xl ${
+            toast.tone === 'error'
+              ? 'border-[rgba(217,91,83,0.5)] bg-[#281717] text-[#f3a39e]'
+              : 'border-[rgba(214,164,75,0.4)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+          }`}
+        >
+          {t(toast.msg)}
+        </div>
+      )}
+    </>
+  )
+
   // Dedicated full-screen Home Screen & 3-Step Setup Wizard
   if (appMode === 'home') {
-    return <HomeScreen />
+    return (
+      <>
+        <HomeScreen onOpenJsonPresets={openJsonPresets} />
+        {globalOverlays}
+      </>
+    )
   }
   if (appMode === 'setup') {
-    return <GameSetupWizard />
+    return (
+      <>
+        <GameSetupWizard onOpenJsonPresets={openJsonPresets} />
+        {globalOverlays}
+      </>
+    )
   }
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <TopNavBar onNotify={notify} />
+      <TopNavBar
+        onNotify={notify}
+        onOpenJsonPresets={openJsonPresets}
+        onInvalidParamFile={showParamFileError}
+      />
 
       {appMode === 'admin' ? (
         <div className="flex flex-1 min-h-0 flex-col">
@@ -104,18 +166,7 @@ export default function App() {
         </main>
       )}
 
-      {toast && (
-        <div
-          role="status"
-          className={`fixed bottom-5 right-5 z-50 rounded-lg border px-4 py-2.5 text-xs font-medium shadow-xl ${
-            toast.tone === 'error'
-              ? 'border-[rgba(217,91,83,0.5)] bg-[#281717] text-[#f3a39e]'
-              : 'border-[rgba(214,164,75,0.4)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-          }`}
-        >
-          {t(toast.msg)}
-        </div>
-      )}
+      {globalOverlays}
     </div>
   )
 }

@@ -1,10 +1,14 @@
 import { useMemo } from 'react'
-import { Globe, Hexagon, Play, Settings2, Shield, Swords, Users } from 'lucide-react'
+import { FolderOpen, Globe, Hexagon, Play, Settings2, Shield, Swords, Users } from 'lucide-react'
 import { useConfigStore } from '../../store/useConfigStore'
 import { HexMapCanvas } from '../../renderer/HexMapCanvas'
 import { useT } from '../../utils/useT'
 
-export function HomeScreen() {
+interface HomeScreenProps {
+  onOpenJsonPresets: () => void
+}
+
+export function HomeScreen({ onOpenJsonPresets }: HomeScreenProps) {
   const { t, language } = useT()
   const clubs = useConfigStore((s) => s.clubs)
   const mapTiles = useConfigStore((s) => s.mapTiles)
@@ -107,6 +111,16 @@ export function HomeScreen() {
             >
               <Settings2 className="h-4 w-4 text-[var(--text-secondary)]" />
               <span>{t('後台編輯器')}</span>
+            </button>
+
+            <button
+              id="btn-home-load-json"
+              type="button"
+              onClick={onOpenJsonPresets}
+              className="flex items-center justify-center gap-2 rounded-lg border border-[rgba(214,164,75,0.4)] bg-[var(--accent-gold-soft)] px-5 py-3 text-sm font-semibold text-[var(--accent-gold)] hover:bg-[rgba(214,164,75,0.22)] transition-colors cursor-pointer"
+            >
+              <FolderOpen className="h-4 w-4" />
+              <span>{t('讀取對局參數')}</span>
             </button>
           </div>
 

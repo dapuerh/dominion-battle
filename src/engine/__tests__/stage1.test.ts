@@ -133,4 +133,63 @@ describe('Stage 1 Core Engine', () => {
     expect(r.freeRespawnSeconds).toBe(45)
     expect(r.freeRespawnLimit).toBe(5)
   })
+
+  it('rejects malformed, missing-header, or corrupted JSON config bundles', () => {
+    const validClubs = generateClubsPreset('tiered', 7, 10)
+    const validRules = createDefaultRules()
+
+    // Missing schemaVersion header
+    expect(
+      validateConfigBundle({
+        exportedAt: new Date().toISOString(),
+        clubs: validClubs,
+        rules: validRules,
+      }).valid,
+    ).toBe(false)
+
+    // Missing exportedAt header
+    expect(
+      validateConfigBundle({
+        schemaVersion: 1,
+        clubs: validClubs,
+        rules: validRules,
+      }).valid,
+    ).toBe(false)
+
+    // Corrupted member basePower
+    const brokenClubs = validClubs.map((c, idx) =>
+      idx === 0
+        ? { ...c, members: [{ ...c.members[0], basePower: -100 }] }
+        : c,
+    )
+    expect(
+      validateConfigBundle({
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        clubs: brokenClubs,
+        rules: validRules,
+      }).valid,
+    ).toBe(false)
+
+    // Missing rules.buildings
+    expect(
+      validateConfigBundle({
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        clubs: validClubs,
+        rules: { matchDurationSeconds: 1200 },
+      }).valid,
+    ).toBe(false)
+
+    // Corrupted mapTiles entry
+    expect(
+      validateConfigBundle({
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        clubs: validClubs,
+        rules: validRules,
+        mapTiles: [{ q: 'bad', r: 0, terrain: 'plain', region: 'center' }],
+      }).valid,
+    ).toBe(false)
+  })
 })

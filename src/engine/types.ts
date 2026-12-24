@@ -144,6 +144,7 @@ export type PowerDistributionPreset = 'balanced' | 'tiered' | 'superpower'
 
 export interface FullConfigBundle {
   schemaVersion: 1
+  title?: string
   exportedAt: string
   clubs: ClubConfig[]
   rules: GameRulesConfig

@@ -454,6 +454,7 @@ export const useConfigStore = create<ConfigStoreState>()(
 
       exportConfigBundle: () => ({
         schemaVersion: 1,
+        title: `社團對局參數（Seed ${get().rules.rngSeed}）`,
         exportedAt: new Date().toISOString(),
         clubs: get().clubs,
         rules: get().rules,

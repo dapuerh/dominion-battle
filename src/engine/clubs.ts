@@ -425,45 +425,120 @@ export function exportClubsToCsv(clubs: readonly ClubConfig[]): string {
   return rows.join('\n')
 }
 
+const VALID_TERRAINS = new Set(['plain', 'water', 'forest'])
+const VALID_REGIONS = new Set([
+  'center',
+  'north',
+  'northeast',
+  'southeast',
+  'south',
+  'southwest',
+  'northwest',
+])
+const VALID_BUILDING_TYPES = new Set([
+  'valhalla',
+  'club_hall',
+  'strategic',
+  'fortress',
+  'clocktower',
+  'dorm',
+])
+
 /** Validates an imported FullConfigBundle JSON payload */
 export function validateConfigBundle(raw: unknown): {
   valid: boolean
   bundle?: FullConfigBundle
   error?: string
 } {
-  if (!raw || typeof raw !== 'object') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { valid: false, error: 'JSON 根物件格式不正確' }
   }
   const obj = raw as Record<string, unknown>
+
+  // Header / metadata validation
+  if (obj.schemaVersion !== 1) {
+    return { valid: false, error: '缺少或無效的檔案標頭 (schemaVersion)' }
+  }
+  if (typeof obj.exportedAt !== 'string' || !obj.exportedAt.trim()) {
+    return { valid: false, error: '缺少檔案匯出時間標頭 (exportedAt)' }
+  }
+  if (obj.title !== undefined && typeof obj.title !== 'string') {
+    return { valid: false, error: '檔案標題欄位 (title) 格式錯誤' }
+  }
+
+  // Clubs & members validation
   if (!Array.isArray(obj.clubs) || obj.clubs.length !== MAX_CLUBS) {
     return { valid: false, error: `社團數量必須恰好為 ${MAX_CLUBS} 組` }
   }
-  if (!obj.rules || typeof obj.rules !== 'object') {
+
+  // Rules validation
+  if (!obj.rules || typeof obj.rules !== 'object' || Array.isArray(obj.rules)) {
     return { valid: false, error: '缺少全域規則設定 (rules)' }
+  }
+  const rulesObj = obj.rules as Record<string, unknown>
+  const requiredPositiveRuleNumbers = [
+    'matchDurationSeconds',
+    'moveSecondsPerHex',
+    'initialStamina',
+    'freeRespawnSeconds',
+  ] as const
+  for (const key of requiredPositiveRuleNumbers) {
+    const val = rulesObj[key]
+    if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) {
+      return { valid: false, error: `全域規則參數 ${key} 缺失或無效` }
+    }
+  }
+  if (!rulesObj.buildings || typeof rulesObj.buildings !== 'object' || Array.isArray(rulesObj.buildings)) {
+    return { valid: false, error: '缺少建築物規則設定 (rules.buildings)' }
   }
 
   const sanitizedClubs: ClubConfig[] = []
   for (let i = 0; i < obj.clubs.length; i++) {
     const c = obj.clubs[i] as Record<string, unknown>
-    if (!c || typeof c.name !== 'string' || !Array.isArray(c.members)) {
+    if (
+      !c ||
+      typeof c !== 'object' ||
+      Array.isArray(c) ||
+      typeof c.name !== 'string' ||
+      !c.name.trim() ||
+      !Array.isArray(c.members) ||
+      c.members.length === 0
+    ) {
       return { valid: false, error: `第 ${i + 1} 個社團資料結構損毀` }
     }
-    const members: MemberConfig[] = c.members.slice(0, MAX_MEMBERS_PER_CLUB).map((m, idx) => {
-      const mo = m as Record<string, unknown>
+    const members: MemberConfig[] = []
+    const rawMembers = c.members.slice(0, MAX_MEMBERS_PER_CLUB)
+    for (let idx = 0; idx < rawMembers.length; idx++) {
+      const mo = rawMembers[idx] as Record<string, unknown>
+      if (
+        !mo ||
+        typeof mo !== 'object' ||
+        Array.isArray(mo) ||
+        typeof mo.name !== 'string' ||
+        !mo.name.trim() ||
+        typeof mo.basePower !== 'number' ||
+        !Number.isFinite(mo.basePower) ||
+        mo.basePower <= 0
+      ) {
+        return { valid: false, error: `第 ${i + 1} 個社團的第 ${idx + 1} 位成員參數錯誤` }
+      }
+      if (mo.serums !== undefined && (typeof mo.serums !== 'number' || !Number.isFinite(mo.serums) || mo.serums < 0)) {
+        return { valid: false, error: `第 ${i + 1} 個社團的第 ${idx + 1} 位成員血清參數錯誤` }
+      }
       const parsedSerums =
         typeof mo.serums === 'number' && Number.isFinite(mo.serums)
           ? Math.max(0, Math.floor(mo.serums))
           : undefined
-      return {
+      members.push({
         id: typeof mo.id === 'string' && mo.id ? mo.id : `club-${i + 1}-m-${idx + 1}`,
-        name: typeof mo.name === 'string' && mo.name.trim() ? mo.name.trim() : `成員${idx + 1}`,
-        basePower: Math.max(1, Math.round(Number(mo.basePower) || 1000)),
+        name: mo.name.trim(),
+        basePower: Math.max(1, Math.round(mo.basePower)),
         ...(parsedSerums !== undefined ? { serums: parsedSerums } : {}),
-      }
-    })
+      })
+    }
     sanitizedClubs.push({
       id: typeof c.id === 'string' && c.id ? c.id : `club-${i + 1}`,
-      name: c.name.trim() || `社團 ${i + 1}`,
+      name: c.name.trim(),
       color: typeof c.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.color)
         ? c.color
         : CLUB_COLORS_20[i % CLUB_COLORS_20.length],
@@ -472,11 +547,53 @@ export function validateConfigBundle(raw: unknown): {
     })
   }
 
+  // Optional mapTiles validation
+  if (obj.mapTiles !== undefined) {
+    if (!Array.isArray(obj.mapTiles) || obj.mapTiles.length === 0) {
+      return { valid: false, error: '地圖資料 (mapTiles) 格式錯誤或為空' }
+    }
+    for (let i = 0; i < obj.mapTiles.length; i++) {
+      const tile = obj.mapTiles[i] as Record<string, unknown>
+      if (
+        !tile ||
+        typeof tile !== 'object' ||
+        Array.isArray(tile) ||
+        typeof tile.q !== 'number' ||
+        !Number.isInteger(tile.q) ||
+        typeof tile.r !== 'number' ||
+        !Number.isInteger(tile.r) ||
+        typeof tile.terrain !== 'string' ||
+        !VALID_TERRAINS.has(tile.terrain) ||
+        typeof tile.region !== 'string' ||
+        !VALID_REGIONS.has(tile.region)
+      ) {
+        return { valid: false, error: `地圖第 ${i + 1} 格參數錯誤或損毀` }
+      }
+      if (tile.building !== undefined) {
+        const b = tile.building as Record<string, unknown>
+        if (
+          !b ||
+          typeof b !== 'object' ||
+          Array.isArray(b) ||
+          typeof b.id !== 'string' ||
+          !b.id.trim() ||
+          typeof b.name !== 'string' ||
+          !b.name.trim() ||
+          typeof b.type !== 'string' ||
+          !VALID_BUILDING_TYPES.has(b.type)
+        ) {
+          return { valid: false, error: `地圖第 ${i + 1} 格建築參數錯誤或損毀` }
+        }
+      }
+    }
+  }
+
   return {
     valid: true,
     bundle: {
       schemaVersion: 1,
-      exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
+      ...(typeof obj.title === 'string' && obj.title.trim() ? { title: obj.title.trim() } : {}),
+      exportedAt: obj.exportedAt.trim(),
       clubs: applyLockedRankColors(sanitizedClubs),
       rules: obj.rules as FullConfigBundle['rules'],
       mapTiles: Array.isArray(obj.mapTiles)

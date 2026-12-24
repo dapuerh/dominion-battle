@@ -8,6 +8,7 @@ import {
   ChevronsUp,
   Crosshair,
   Eye,
+  FolderOpen,
   Gamepad2,
   Globe,
   Handshake,
@@ -24,7 +25,11 @@ import { formatNumber } from '../../utils/io'
 import { useT } from '../../utils/useT'
 import { ColorRingPill, RoleBadge } from '../admin/RoleBadge'
 
-export function GameSetupWizard() {
+interface GameSetupWizardProps {
+  onOpenJsonPresets: () => void
+}
+
+export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
   const { t, language } = useT()
   const clubs = useConfigStore((s) => s.clubs)
   const mapTiles = useConfigStore((s) => s.mapTiles)
@@ -217,6 +222,15 @@ export function GameSetupWizard() {
           <h1 className="text-sm font-bold text-[var(--text-primary)]">
             {t('戰前準備設定')}
           </h1>
+          <button
+            id="btn-setup-load-json"
+            type="button"
+            onClick={onOpenJsonPresets}
+            className="flex items-center gap-1.5 rounded-md border border-[rgba(214,164,75,0.4)] bg-[var(--accent-gold-soft)] px-2.5 py-1.5 text-xs font-medium text-[var(--accent-gold)] hover:bg-[rgba(214,164,75,0.22)] transition-colors cursor-pointer"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            <span>{t('讀取對局參數 (json)')}</span>
+          </button>
         </div>
 
         {/* Dynamic 3-Step or 4-Step Indicator */}
