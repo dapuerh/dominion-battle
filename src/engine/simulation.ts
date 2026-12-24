@@ -36,6 +36,7 @@ import type {
   BuildingTacticalOrderSummary,
   BuildingType,
   ClubConfig,
+  ClubMemberTacticalRosterItem,
   GameCommand,
   GameRulesConfig,
   HexTileConfig,
@@ -1162,8 +1163,8 @@ export class SimulationEngine {
   }
 
   /**
-   * Returns true iff `clubId` may issue [1位獵影進攻] / [1位破陣進攻] / [鐵壁進攻] / [1位成員進攻] / [集中進攻]
-   * on `buildingId` (any building or Club Hall held by a Neutral or Hostile club).
+   * Returns true iff `clubId` may issue attack tactical orders on `buildingId`
+   * (any unclaimed building, or any building / Club Hall held by a Neutral or Hostile club).
    */
   canIssueAttackOrder(clubId: string, buildingId: string): boolean {
     const club = this.clubs[clubId]
@@ -1175,6 +1176,10 @@ export class SimulationEngine {
     }
     if (b.type === 'club_hall' && b.homeClubId && b.homeClubId !== clubId) {
       return !areClubsAllied(clubId, b.homeClubId, this.diplomacy)
+    }
+    // Unclaimed non-hall building (dorm / clocktower / fortress / strategic / valhalla)
+    if (b.type !== 'club_hall') {
+      return true
     }
     return false
   }
@@ -1319,6 +1324,49 @@ export class SimulationEngine {
       remainingRouteHops,
       attackRouteBlocked,
     }
+  }
+
+  /**
+   * Returns all club members sorted by `basePower` descending, along with their current
+   * effective power, stamina, location, and any active attack/garrison tactical order.
+   */
+  getClubMemberTacticalRoster(clubId: string): ClubMemberTacticalRosterItem[] {
+    const items: ClubMemberTacticalRosterItem[] = []
+    for (const uId of this.unitOrder) {
+      const u = this.units[uId]
+      if (!u || u.clubId !== clubId || u.id === this.controlledUnitId) continue
+      const currB = this.buildings[u.currentBuildingId]
+      const ord = this.unitTacticalOrders.get(u.id)
+      const ordTargetB = ord ? this.buildings[ord.targetBuildingId] : undefined
+      items.push({
+        unitId: u.id,
+        name: u.name,
+        role: u.role,
+        rankInClub: u.rankInClub,
+        basePower: u.basePower,
+        effectivePower: Math.round(
+          calcEffectivePower(u.basePower, u.stamina, this.rules.initialStamina),
+        ),
+        stamina: u.stamina,
+        maxStamina: this.rules.initialStamina,
+        status: u.status,
+        currentBuildingId: u.currentBuildingId,
+        currentBuildingName: currB?.name ?? u.currentBuildingId,
+        assignedOrder:
+          ord && ordTargetB
+            ? {
+                kind: ord.kind,
+                targetBuildingId: ord.targetBuildingId,
+                targetBuildingName: ordTargetB.name,
+              }
+            : null,
+      })
+    }
+    items.sort((a, b) => {
+      if (b.basePower !== a.basePower) return b.basePower - a.basePower
+      return a.rankInClub - b.rankInClub
+    })
+    return items
   }
 
   /** Clears tactical follow orders for `clubId` (optionally scoped to a single `buildingId` and/or `kind`). */
@@ -1646,9 +1694,28 @@ export class SimulationEngine {
       return { ok: true }
     }
 
-    // Precision & Concentrated Tactical Orders ([1位獵影/1位破陣/鐵壁/1位成員/集中] 進攻/回防)
+    // Precision & Concentrated Tactical Orders ([獵影/破陣/鐵壁/成員/集中] 進攻/駐守)
     if (cmd.type === 'ISSUE_TACTICAL_ORDER') {
       return this.handleIssueTacticalOrder(cmd.clubId, cmd.buildingId, cmd.kind, cmd.role)
+    }
+
+    if (cmd.type === 'ASSIGN_UNIT_TACTICAL_ORDER') {
+      return this.handleAssignUnitTacticalOrder(cmd.clubId, cmd.unitId, cmd.buildingId, cmd.kind)
+    }
+
+    if (cmd.type === 'CLEAR_UNIT_TACTICAL_ORDER') {
+      const club = this.clubs[cmd.clubId]
+      const targetUnit = this.units[cmd.unitId]
+      if (!club || club.eliminated || !targetUnit || targetUnit.clubId !== cmd.clubId) {
+        return { ok: false, reason: '社團或成員無效' }
+      }
+      this.unitTacticalOrders.delete(cmd.unitId)
+      this.pushEvent(
+        'system',
+        `[戰術指令] 「${club.name}」已解除「${targetUnit.name}」的指定指令，回復正常作戰。`,
+        club.color,
+      )
+      return { ok: true }
     }
 
     if (cmd.type === 'CLEAR_TACTICAL_ORDERS') {
@@ -2368,6 +2435,63 @@ export class SimulationEngine {
     this.pushEvent(
       'system',
       `[戰術指派] 「${club.name}」指派 ${roleName}「${chosen.name}」${actionLabel}「${building.name}」（${nextCount}/${cap}）${routeHint}`,
+      club.color,
+      building.id,
+    )
+    return { ok: true }
+  }
+
+  /**
+   * Assigns a specific club member (`unitId`) to attack or garrison (`defense`) `buildingId`.
+   */
+  private handleAssignUnitTacticalOrder(
+    clubId: string,
+    unitId: string,
+    buildingId: string,
+    kind: TacticalOrderKind,
+  ): CommandResult {
+    const club = this.clubs[clubId]
+    const building = this.buildings[buildingId]
+    const unit = this.units[unitId]
+    if (!club || club.eliminated || !building || !unit || unit.clubId !== clubId) {
+      return { ok: false, reason: '目標社團、成員或建築無效' }
+    }
+    if (unit.id === this.controlledUnitId) {
+      return { ok: false, reason: '該成員目前由玩家手動控制' }
+    }
+
+    if (kind === 'attack' && !this.canIssueAttackOrder(clubId, buildingId)) {
+      return { ok: false, reason: '僅可對無人佔領、中立或敵對社團的建築物下達進攻指令' }
+    }
+    if (kind === 'attack' && this.isAttackRouteBlocked(clubId, buildingId)) {
+      return { ok: false, reason: NO_OWNED_ROUTE_ERROR }
+    }
+    if (kind === 'defense' && !this.canIssueDefenseOrder(clubId, buildingId)) {
+      return { ok: false, reason: '僅可對我方已佔領的建築物下達駐守指令' }
+    }
+
+    const routePlan =
+      kind === 'attack' ? this.computeShortestRoutePlanToTarget(clubId, buildingId) : undefined
+    const roleBucket: UnitTacticalOrder['roleBucket'] =
+      unit.role === 'normal' ? 'member' : unit.role
+    const order: UnitTacticalOrder = {
+      kind,
+      targetBuildingId: buildingId,
+      roleBucket,
+      concentrated: false,
+    }
+
+    this.unitTacticalOrders.set(unit.id, order)
+    this.tryImmediateDispatchForOrder(unit, order, routePlan)
+
+    const actionLabel = kind === 'attack' ? '進攻' : '駐守'
+    const routeHint =
+      kind === 'attack' && routePlan && routePlan.remainingHops > 1
+        ? `（自動沿最短 ${routePlan.remainingHops} 座建築路線推進）`
+        : ''
+    this.pushEvent(
+      'system',
+      `[指定${actionLabel}] 「${club.name}」指定成員「${unit.name}」前往${actionLabel}「${building.name}」${routeHint}`,
       club.color,
       building.id,
     )

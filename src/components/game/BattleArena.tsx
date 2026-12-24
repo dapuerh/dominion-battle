@@ -48,6 +48,7 @@ import { useT } from '../../utils/useT'
 import { RoleBadge } from '../admin/RoleBadge'
 import { BuildingTacticalPanel } from './BuildingTacticalPanel'
 import { SettlementModal } from './SettlementModal'
+import { SpecificMemberOrderModal } from './SpecificMemberOrderModal'
 
 interface BattleArenaProps {
   mode: 'spectate' | 'play'
@@ -121,6 +122,11 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
   const [eventFilter, setEventFilter] = useState<'all' | BattleEventKind>('all')
   const [settlementOpen, setSettlementOpen] = useState(false)
   const [settlementReport, setSettlementReport] = useState<MatchAnalyticsReport | null>(null)
+  const [specificMemberModal, setSpecificMemberModal] = useState<{
+    open: boolean
+    kind: TacticalOrderKind
+    buildingId: string
+  } | null>(null)
 
   useEffect(() => {
     const mq = window.matchMedia('(orientation: portrait), (max-width: 1023px)')
@@ -458,16 +464,16 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
     if (!targetBId) return
     const targetB = engine.buildings[targetBId]
     if (!targetB) return
-    const actionLabel = kind === 'attack' ? '進攻' : '回防'
+    const actionLabel = kind === 'attack' ? '進攻' : role === 'concentrated' ? '回防' : '駐守'
     const roleLabel =
       role === 'hunter'
-        ? '1位獵影'
+        ? '獵影'
         : role === 'breaker'
-          ? '1位破陣'
+          ? '破陣'
           : role === 'bulwark'
             ? '鐵壁'
             : role === 'member'
-              ? '1位成員'
+              ? '成員'
               : '集中'
     sendPlayerCommand(
       {
@@ -492,6 +498,52 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
         buildingId: selectedBuilding.id,
       },
       `已解除對「${selectedBuilding.name}」的跟隨指令`,
+    )
+  }
+
+  const specificMemberRoster = useMemo(() => {
+    if (!engine || !focusClub || !specificMemberModal?.open) return []
+    return engine.getClubMemberTacticalRoster(focusClub.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, focusClub, specificMemberModal, simVersion])
+
+  const handleOpenSpecificMemberPicker = (kind: TacticalOrderKind) => {
+    if (!selectedBuilding) return
+    setSpecificMemberModal({
+      open: true,
+      kind,
+      buildingId: selectedBuilding.id,
+    })
+  }
+
+  const handleAssignSpecificMember = (unitId: string) => {
+    if (!engine || !focusClub || !specificMemberModal) return
+    const targetB = engine.buildings[specificMemberModal.buildingId]
+    const targetU = engine.units[unitId]
+    if (!targetB || !targetU) return
+    const actionLabel = specificMemberModal.kind === 'attack' ? '進攻' : '駐守'
+    sendPlayerCommand(
+      {
+        type: 'ASSIGN_UNIT_TACTICAL_ORDER',
+        clubId: focusClub.id,
+        unitId,
+        buildingId: targetB.id,
+        kind: specificMemberModal.kind,
+      },
+      `已指定「${targetU.name}」前往${actionLabel}「${targetB.name}」`,
+    )
+  }
+
+  const handleClearSpecificMemberOrder = (unitId: string) => {
+    if (!engine || !focusClub) return
+    const targetU = engine.units[unitId]
+    sendPlayerCommand(
+      {
+        type: 'CLEAR_UNIT_TACTICAL_ORDER',
+        clubId: focusClub.id,
+        unitId,
+      },
+      targetU ? `已解除「${targetU.name}」的指定指令` : '已解除成員指定指令',
     )
   }
 
@@ -1021,6 +1073,7 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
                   }}
                   onCedeBuildingToAlly={handleCedeBuildingToAlly}
                   onIssueTacticalOrder={(kind, role) => handleIssueTacticalOrder(kind, role)}
+                  onOpenSpecificMemberPicker={handleOpenSpecificMemberPicker}
                   onClearTacticalOrders={handleClearTacticalOrders}
                 />
               </div>
@@ -1117,6 +1170,7 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
               }}
               onCedeBuildingToAlly={handleCedeBuildingToAlly}
               onIssueTacticalOrder={(kind, role) => handleIssueTacticalOrder(kind, role)}
+              onOpenSpecificMemberPicker={handleOpenSpecificMemberPicker}
               onClearTacticalOrders={handleClearTacticalOrders}
             />
           ) : (
@@ -1692,6 +1746,26 @@ export function BattleArena({ mode, onNotify }: BattleArenaProps) {
           )}
         </aside>
       </div>
+
+      {/* Specific Member Attack / Garrison Selection Modal */}
+      {specificMemberModal && focusClub && engine?.buildings[specificMemberModal.buildingId] && (
+        <SpecificMemberOrderModal
+          open={specificMemberModal.open}
+          kind={specificMemberModal.kind}
+          clubName={focusClub.name}
+          buildingId={specificMemberModal.buildingId}
+          buildingName={engine.buildings[specificMemberModal.buildingId].name}
+          attackRouteBlocked={
+            specificMemberModal.kind === 'attack'
+              ? engine.isAttackRouteBlocked(focusClub.id, specificMemberModal.buildingId)
+              : false
+          }
+          roster={specificMemberRoster}
+          onAssignMember={handleAssignSpecificMember}
+          onClearMemberOrder={handleClearSpecificMemberOrder}
+          onClose={() => setSpecificMemberModal(null)}
+        />
+      )}
 
       {/* Dual Leaderboard & Balance Analytics Settlement Modal (No Reward Mail) */}
       <SettlementModal

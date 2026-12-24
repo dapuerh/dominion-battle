@@ -126,7 +126,7 @@ export const useConfigStore = create<ConfigStoreState>()(
     (set, get) => ({
       language: 'zh-TW',
       appMode: 'home',
-      setupTargetMode: 'play',
+      setupTargetMode: 'spectate',
       adminTab: 'clubs',
       clubs: initialClubs,
       rules: initialRules,
@@ -140,8 +140,8 @@ export const useConfigStore = create<ConfigStoreState>()(
       lastSavedAt: new Date().toISOString(),
 
       setLanguage: (language) => set({ language }),
-      setAppMode: (appMode) => set({ appMode }),
-      setSetupTargetMode: (setupTargetMode) => set({ setupTargetMode }),
+      setAppMode: (appMode) => set({ appMode: appMode === 'play' ? 'spectate' : appMode }),
+      setSetupTargetMode: () => set({ setupTargetMode: 'spectate' }),
       setAdminTab: (adminTab) => set({ adminTab }),
       setSelectedClubId: (selectedClubId) => set({ selectedClubId }),
       setPlayerControlTarget: (playerControlClubId, playerControlMemberId) =>
@@ -529,15 +529,36 @@ export const useConfigStore = create<ConfigStoreState>()(
           merged.clubs = applyLockedRankColors(merged.clubs)
         }
         if (Array.isArray(merged.mapTiles) && merged.mapTiles.length > 0) {
-          merged.mapTiles = merged.mapTiles.map((tile) =>
-            tile.q === 5 &&
-            tile.r === -17 &&
-            tile.terrain === 'plain' &&
-            tile.region === 'southwest' &&
-            !tile.building
-              ? { q: 5, r: -17, terrain: 'forest', region: 'north', obstacleStyle: 'hills' }
-              : tile,
-          )
+          merged.mapTiles = merged.mapTiles.map((tile) => {
+            if (
+              tile.q === 5 &&
+              tile.r === -17 &&
+              tile.terrain === 'plain' &&
+              tile.region === 'southwest' &&
+              !tile.building
+            ) {
+              return { q: 5, r: -17, terrain: 'forest', region: 'north', obstacleStyle: 'hills' }
+            }
+            if (
+              tile.q === -4 &&
+              tile.r === 10 &&
+              tile.terrain === 'plain' &&
+              tile.region === 'southeast' &&
+              !tile.building
+            ) {
+              return { q: -4, r: 10, terrain: 'forest', region: 'south', obstacleStyle: 'crags' }
+            }
+            if (
+              tile.q === 0 &&
+              tile.r === 12 &&
+              tile.terrain === 'plain' &&
+              tile.region === 'southeast' &&
+              !tile.building
+            ) {
+              return { q: 0, r: 12, terrain: 'forest', region: 'south', obstacleStyle: 'crags' }
+            }
+            return tile
+          })
         }
         return merged
       },

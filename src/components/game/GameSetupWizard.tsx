@@ -7,9 +7,7 @@ import {
   Check,
   ChevronsUp,
   Crosshair,
-  Eye,
   FolderOpen,
-  Gamepad2,
   Globe,
   Handshake,
   Play,
@@ -34,7 +32,6 @@ export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
   const clubs = useConfigStore((s) => s.clubs)
   const mapTiles = useConfigStore((s) => s.mapTiles)
   const rules = useConfigStore((s) => s.rules)
-  const setupTargetMode = useConfigStore((s) => s.setupTargetMode)
   const playerControlClubId = useConfigStore((s) => s.playerControlClubId)
   const playerControlMemberId = useConfigStore((s) => s.playerControlMemberId)
   const diplomacy = useConfigStore((s) => s.diplomacy)
@@ -42,14 +39,13 @@ export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
 
   const setLanguage = useConfigStore((s) => s.setLanguage)
   const setAppMode = useConfigStore((s) => s.setAppMode)
-  const setSetupTargetMode = useConfigStore((s) => s.setSetupTargetMode)
   const setPlayerControlTarget = useConfigStore((s) => s.setPlayerControlTarget)
   const setClubDiplomacy = useConfigStore((s) => s.setClubDiplomacy)
   const setDiplomacyBatch = useConfigStore((s) => s.setDiplomacyBatch)
   const resetDiplomacy = useConfigStore((s) => s.resetDiplomacy)
   const setAttackPriorityClubIds = useConfigStore((s) => s.setAttackPriorityClubIds)
 
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1)
+  const [step, setStep] = useState<1 | 2 | 3>(1)
 
   const rankedClubs = useMemo(() => rankAllClubs(clubs), [clubs])
   const matchmaking = useMemo(
@@ -65,8 +61,8 @@ export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
 
   // Top 4 clubs (rank 1..4) configure AI priority attack order manually; rank 5..20 auto-randomize
   const isTop4Club = Boolean(selectedClub && selectedClub.rank <= 4)
-  const maxStep: 3 | 4 = isTop4Club ? 4 : 3
-  const activeStep: 1 | 2 | 3 | 4 = step > maxStep ? maxStep : step
+  const maxStep: 2 | 3 = isTop4Club ? 3 : 2
+  const activeStep: 1 | 2 | 3 = step > maxStep ? maxStep : step
 
   const myHall = selectedClub
     ? matchmaking.assignmentByClubId[selectedClub.club.id]?.hall
@@ -189,20 +185,18 @@ export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
         setAttackPriorityClubIds([])
       }
     }
-    setAppMode(setupTargetMode)
+    setAppMode('spectate')
   }
 
-  const STEPS: { num: 1 | 2 | 3 | 4; label: string }[] = isTop4Club
+  const STEPS: { num: 1 | 2 | 3; label: string }[] = isTop4Club
     ? [
-        { num: 1, label: t('1. 選擇模式') },
-        { num: 2, label: t('2. 選擇社團與角色') },
-        { num: 3, label: t('3. 19 社團外交設定') },
-        { num: 4, label: t('4. AI 優先進攻次序') },
+        { num: 1, label: t('1. 選擇社團與視角') },
+        { num: 2, label: t('2. 19 社團外交設定') },
+        { num: 3, label: t('3. AI 優先進攻次序') },
       ]
     : [
-        { num: 1, label: t('1. 選擇模式') },
-        { num: 2, label: t('2. 選擇社團與角色') },
-        { num: 3, label: t('3. 19 社團外交設定') },
+        { num: 1, label: t('1. 選擇社團與視角') },
+        { num: 2, label: t('2. 19 社團外交設定') },
       ]
 
   return (
@@ -290,72 +284,12 @@ export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
       {/* Wizard Step Content */}
       <main className="flex-1 min-h-0 overflow-y-auto p-6">
         <div className="mx-auto max-w-5xl">
-          {/* STEP 1: Mode Selection */}
-          {activeStep === 1 && (
-            <div className="space-y-6 py-4">
-              <div className="text-center">
-                <h2 className="text-xl font-bold text-[var(--text-primary)]">
-                  {t('選擇遊戲模式')}
-                </h2>
-                <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
-                  {t('選擇親自操控單一角色出戰，或以社團內指定玩家視角觀看全 AI 即時戰局')}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                <button
-                  id="setup-mode-play"
-                  type="button"
-                  onClick={() => setSetupTargetMode('play')}
-                  className={`flex flex-col items-start rounded-xl border p-6 text-left transition-all cursor-pointer ${
-                    setupTargetMode === 'play'
-                      ? 'border-[var(--accent-gold)] bg-[var(--accent-gold-soft)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-default)]'
-                  }`}
-                >
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--bg-elevated)] text-[var(--accent-gold)]">
-                    <Gamepad2 className="h-6 w-6" />
-                  </div>
-                  <h3 className="mt-4 text-base font-bold text-[var(--text-primary)]">
-                    {t('單人模擬（玩家操控模式）')}
-                  </h3>
-                  <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                    {t('任選一個社團與其中一位玩家角色，由您親自指揮連地行軍、使用羽毛加速、血清復活、手動重生，並可隨時通知盟友讓出據點。其餘 799 名成員由 AI 即時協作。')}
-                  </p>
-                </button>
-
-                <button
-                  id="setup-mode-spectate"
-                  type="button"
-                  onClick={() => setSetupTargetMode('spectate')}
-                  className={`flex flex-col items-start rounded-xl border p-6 text-left transition-all cursor-pointer ${
-                    setupTargetMode === 'spectate'
-                      ? 'border-[var(--accent-gold)] bg-[var(--accent-gold-soft)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-default)]'
-                  }`}
-                >
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--bg-elevated)] text-[var(--accent-gold)]">
-                    <Eye className="h-6 w-6" />
-                  </div>
-                  <h3 className="mt-4 text-base font-bold text-[var(--text-primary)]">
-                    {t('AI 觀戰模式（指定社團玩家視角）')}
-                  </h3>
-                  <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                    {t('選擇一個社團與該社團內的其中一位玩家作為觀戰視角，全圖 800 名單位完全由 AI 控兵對決。支援 1x / 2x / 5x / 10x 倍速、跟隨鏡頭與一鍵快轉至結算。')}
-                  </p>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 2: Select Club & Player Character */}
-          {activeStep === 2 && selectedClub && (
+          {/* STEP 1: Select Club & AI Spectate POV */}
+          {activeStep === 1 && selectedClub && (
             <div className="space-y-4">
               <div>
                 <h2 className="text-lg font-bold text-[var(--text-primary)]">
-                  {setupTargetMode === 'play'
-                    ? t('選擇您的社團與操控角色')
-                    : t('選擇觀戰的社團與玩家視角')}
+                  {t('選擇觀戰的社團與玩家視角（全 AI 觀戰模擬）')}
                 </h2>
                 <p className="mt-1 text-xs text-[var(--text-secondary)]">
                   {isTop4Club
@@ -430,7 +364,7 @@ export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
                   <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)]">
                     <span>
                       {t(selectedClub.club.name)} —{' '}
-                      {setupTargetMode === 'play' ? t('選擇操控玩家') : t('選擇觀戰玩家')}
+                      {t('選擇觀戰玩家')}
                     </span>
                     <span className="font-num text-[11px] text-[var(--text-muted)]">
                       {selectedClub.memberCount} {t('人')}
@@ -473,8 +407,8 @@ export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
             </div>
           )}
 
-          {/* STEP 3: Diplomacy Settings for the other 19 Clubs */}
-          {activeStep === 3 && selectedClub && (
+          {/* STEP 2: Diplomacy Settings for the other 19 Clubs */}
+          {activeStep === 2 && selectedClub && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -634,8 +568,8 @@ export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
             </div>
           )}
 
-          {/* STEP 4: AI Priority Attack Target Order (Exclusively for Top 4 Power Clubs) */}
-          {activeStep === 4 && selectedClub && isTop4Club && (
+          {/* STEP 3: AI Priority Attack Target Order (Exclusively for Top 4 Power Clubs) */}
+          {activeStep === 3 && selectedClub && isTop4Club && (
             <div id="setup-step-4-priority" className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -797,7 +731,7 @@ export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
           type="button"
           onClick={() => {
             if (activeStep === 1) setAppMode('home')
-            else setStep((activeStep - 1) as 1 | 2 | 3 | 4)
+            else setStep((activeStep - 1) as 1 | 2 | 3)
           }}
           className="flex items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-elevated)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
         >
@@ -809,7 +743,7 @@ export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
           <button
             id="btn-setup-next"
             type="button"
-            onClick={() => setStep((activeStep + 1) as 1 | 2 | 3 | 4)}
+            onClick={() => setStep((activeStep + 1) as 1 | 2 | 3)}
             className="flex items-center gap-1.5 rounded-md bg-[var(--accent-gold)] px-6 py-2 text-xs font-bold text-[#12100c] hover:bg-[var(--accent-gold-hover)] cursor-pointer"
           >
             <span>{t('下一步')}</span>
@@ -823,11 +757,7 @@ export function GameSetupWizard({ onOpenJsonPresets }: GameSetupWizardProps) {
             className="flex items-center gap-2 rounded-md bg-[var(--accent-gold)] px-7 py-2 text-xs font-bold text-[#12100c] hover:bg-[var(--accent-gold-hover)] cursor-pointer"
           >
             <Play className="h-3.5 w-3.5 fill-current" />
-            <span>
-              {setupTargetMode === 'play'
-                ? t('進入單人模擬戰場')
-                : t('進入 AI 觀戰視角')}
-            </span>
+            <span>{t('進入 AI 觀戰視角')}</span>
           </button>
         )}
       </footer>

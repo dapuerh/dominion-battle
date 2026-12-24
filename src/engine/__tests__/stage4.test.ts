@@ -1873,6 +1873,94 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
     const breakoutDest = weakAi.targetBuildingId ?? weakAi.currentBuildingId
     expect(breakoutDest).toBe(cStep1)
   })
+
+  it('marks (-4,10) & (0,12) impassable and supports unclaimed attack + specific member attack/garrison orders', () => {
+    const tiles = createDefaultMapTiles()
+    const tileA = tiles.find((t) => t.q === -4 && t.r === 10)
+    const tileB = tiles.find((t) => t.q === 0 && t.r === 12)
+    expect(tileA).toMatchObject({ terrain: 'forest', region: 'south', obstacleStyle: 'crags' })
+    expect(tileB).toMatchObject({ terrain: 'forest', region: 'south', obstacleStyle: 'crags' })
+
+    const clubs = generateClubsPreset('tiered', 20260401, 40)
+    const rules = createDefaultRules()
+    const myClubId = clubs[0].id
+    const engine = new SimulationEngine(clubs, tiles, rules, {
+      aiEnabled: false,
+      diplomacy: { focusClubId: myClubId, relations: {} },
+    })
+
+    const myHallId = engine.clubs[myClubId].homeHallId
+    const adjUnclaimedId = (engine.graph.neighborsById[myHallId] ?? []).find(
+      (id) => engine.buildings[id]?.ownerClubId === null,
+    )
+    expect(adjUnclaimedId).toBeDefined()
+
+    // Unclaimed building adjacent to our building is attackable and not route-blocked
+    expect(engine.canIssueAttackOrder(myClubId, adjUnclaimedId!)).toBe(true)
+    expect(engine.isAttackRouteBlocked(myClubId, adjUnclaimedId!)).toBe(false)
+
+    // Roster is sorted by basePower descending (all 40 members)
+    const rosterBefore = engine.getClubMemberTacticalRoster(myClubId)
+    expect(rosterBefore.length).toBe(40)
+    for (let i = 1; i < rosterBefore.length; i++) {
+      expect(rosterBefore[i - 1].basePower).toBeGreaterThanOrEqual(rosterBefore[i].basePower)
+    }
+
+    // Assign specific Hunter (#1) to attack unclaimed adjacent building & specific Normal member (#6) to garrison own Club Hall
+    const topHunter = rosterBefore[0]
+    const sixthMember = rosterBefore[5]
+    const atkRes = engine.dispatchCommand({
+      type: 'ASSIGN_UNIT_TACTICAL_ORDER',
+      clubId: myClubId,
+      unitId: topHunter.unitId,
+      buildingId: adjUnclaimedId!,
+      kind: 'attack',
+    })
+    expect(atkRes.ok).toBe(true)
+
+    const defRes = engine.dispatchCommand({
+      type: 'ASSIGN_UNIT_TACTICAL_ORDER',
+      clubId: myClubId,
+      unitId: sixthMember.unitId,
+      buildingId: myHallId,
+      kind: 'defense',
+    })
+    expect(defRes.ok).toBe(true)
+
+    const rosterAfter = engine.getClubMemberTacticalRoster(myClubId)
+    const hunterRow = rosterAfter.find((m) => m.unitId === topHunter.unitId)
+    const defRow = rosterAfter.find((m) => m.unitId === sixthMember.unitId)
+    expect(hunterRow?.assignedOrder).toEqual({
+      kind: 'attack',
+      targetBuildingId: adjUnclaimedId,
+      targetBuildingName: engine.buildings[adjUnclaimedId!].name,
+    })
+    expect(defRow?.assignedOrder).toEqual({
+      kind: 'defense',
+      targetBuildingId: myHallId,
+      targetBuildingName: engine.buildings[myHallId].name,
+    })
+
+    // Summary counters reflect role-specific assignments & remaining normal member cap (35)
+    const atkSummary = engine.getBuildingTacticalOrderSummary(myClubId, adjUnclaimedId!, 'attack')
+    expect(atkSummary.hunterAssigned).toBe(1)
+    expect(atkSummary.hunterCap).toBe(2)
+    expect(atkSummary.memberCap).toBe(35)
+
+    const defSummary = engine.getBuildingTacticalOrderSummary(myClubId, myHallId, 'defense')
+    expect(defSummary.memberAssigned).toBe(1)
+    expect(defSummary.memberCap).toBe(35)
+
+    // Clearing individual unit order works cleanly
+    const clearRes = engine.dispatchCommand({
+      type: 'CLEAR_UNIT_TACTICAL_ORDER',
+      clubId: myClubId,
+      unitId: topHunter.unitId,
+    })
+    expect(clearRes.ok).toBe(true)
+    const rosterCleared = engine.getClubMemberTacticalRoster(myClubId)
+    expect(rosterCleared.find((m) => m.unitId === topHunter.unitId)?.assignedOrder).toBeNull()
+  })
 })
 
 

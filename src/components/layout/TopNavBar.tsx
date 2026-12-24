@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   Download,
   FolderOpen,
-  Gamepad2,
   Globe,
   Hexagon,
   Home,
@@ -26,7 +25,6 @@ const MODE_OPTIONS: { id: AppMode; label: string; icon: typeof Settings2 }[] = [
   { id: 'home', label: '主界面', icon: Home },
   { id: 'admin', label: '後台編輯器', icon: Settings2 },
   { id: 'spectate', label: 'AI 觀戰', icon: Play },
-  { id: 'play', label: '單人模擬', icon: Gamepad2 },
 ]
 
 export function TopNavBar({ onNotify, onOpenJsonPresets, onInvalidParamFile }: TopNavBarProps) {

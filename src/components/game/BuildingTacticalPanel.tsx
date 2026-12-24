@@ -10,6 +10,7 @@ import {
   Route,
   Shield,
   Swords,
+  UserCheck,
   X,
 } from 'lucide-react'
 import { ROLE_META, calcEffectivePower } from '../../engine'
@@ -65,6 +66,7 @@ interface BuildingTacticalPanelProps {
   onRequestAllyYield: () => void
   onCedeBuildingToAlly: (allyClubId: string) => void
   onIssueTacticalOrder: (kind: TacticalOrderKind, role: TacticalOrderRole) => void
+  onOpenSpecificMemberPicker: (kind: TacticalOrderKind) => void
   onClearTacticalOrders: () => void
 }
 
@@ -201,6 +203,7 @@ export function BuildingTacticalPanel({
   onRequestAllyYield,
   onCedeBuildingToAlly,
   onIssueTacticalOrder,
+  onOpenSpecificMemberPicker,
   onClearTacticalOrders,
 }: BuildingTacticalPanelProps) {
   const { t } = useT()
@@ -503,9 +506,9 @@ export function BuildingTacticalPanel({
                 onClick={() => onIssueTacticalOrder('attack', 'hunter')}
                 className="flex items-center justify-between rounded border border-[rgba(233,87,67,0.4)] bg-[#231919] px-2 py-1.5 text-[11px] font-semibold text-[#f4ede4] hover:bg-[#312020] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
               >
-                <span>{t('1位獵影進攻')}</span>
+                <span>{t('獵影進攻')}</span>
                 <span className="font-num text-[10px] text-[#ff9f92]">
-                  {tacticalOrderSummary.hunterAssigned}/{tacticalOrderSummary.hunterCap}
+                  ({tacticalOrderSummary.hunterAssigned}/{tacticalOrderSummary.hunterCap})
                 </span>
               </button>
               <button
@@ -518,9 +521,9 @@ export function BuildingTacticalPanel({
                 onClick={() => onIssueTacticalOrder('attack', 'breaker')}
                 className="flex items-center justify-between rounded border border-[rgba(232,147,7,0.4)] bg-[#241e16] px-2 py-1.5 text-[11px] font-semibold text-[#f4ede4] hover:bg-[#33291b] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
               >
-                <span>{t('1位破陣進攻')}</span>
+                <span>{t('破陣進攻')}</span>
                 <span className="font-num text-[10px] text-[#f5c063]">
-                  {tacticalOrderSummary.breakerAssigned}/{tacticalOrderSummary.breakerCap}
+                  ({tacticalOrderSummary.breakerAssigned}/{tacticalOrderSummary.breakerCap})
                 </span>
               </button>
               <button
@@ -535,7 +538,7 @@ export function BuildingTacticalPanel({
               >
                 <span>{t('鐵壁進攻')}</span>
                 <span className="font-num text-[10px] text-[#8fd4ef]">
-                  {tacticalOrderSummary.bulwarkAssigned}/{tacticalOrderSummary.bulwarkCap}
+                  ({tacticalOrderSummary.bulwarkAssigned}/{tacticalOrderSummary.bulwarkCap})
                 </span>
               </button>
               <button
@@ -548,12 +551,22 @@ export function BuildingTacticalPanel({
                 onClick={() => onIssueTacticalOrder('attack', 'member')}
                 className="flex items-center justify-between rounded border border-white/15 bg-[#1d2226] px-2 py-1.5 text-[11px] font-semibold text-[#f4ede4] hover:bg-[#283036] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
               >
-                <span>{t('1位成員進攻')}</span>
+                <span>{t('成員進攻')}</span>
                 <span className="font-num text-[10px] text-[#c9d1d9]">
-                  {tacticalOrderSummary.memberAssigned}/{tacticalOrderSummary.memberCap}
+                  ({tacticalOrderSummary.memberAssigned}/{tacticalOrderSummary.memberCap})
                 </span>
               </button>
             </div>
+
+            <button
+              id="btn-order-attack-specific"
+              type="button"
+              onClick={() => onOpenSpecificMemberPicker('attack')}
+              className="flex w-full items-center justify-center gap-1.5 rounded border border-[rgba(233,87,67,0.55)] bg-[#2a1c1a] px-2.5 py-1.5 text-xs font-bold text-[#ffd8d1] hover:bg-[#3a2421] transition-colors cursor-pointer"
+            >
+              <UserCheck className="h-3.5 w-3.5 text-[#ff9385]" />
+              <span>{t('指定成員進攻')}</span>
+            </button>
 
             <button
               id="btn-order-attack-concentrated"
@@ -575,7 +588,7 @@ export function BuildingTacticalPanel({
           </div>
         )}
 
-        {/* Precision & Concentrated Defense Orders (for Our Own Buildings including Club Hall) */}
+        {/* Precision & Concentrated Garrison / Defense Orders (for Our Own Buildings including Club Hall) */}
         {canIssueDefenseOrder && tacticalOrderSummary && tacticalOrderSummary.kind === 'defense' && (
           <div
             id="panel-tactical-defense-orders"
@@ -597,7 +610,7 @@ export function BuildingTacticalPanel({
                   <Shield className="h-3.5 w-3.5" />
                 )}
                 <span>
-                  {buildingUnderEnemyThreat ? t('遭遇敵方進攻・回防指令') : t('社團回防指令')}
+                  {buildingUnderEnemyThreat ? t('遭遇敵方進攻・駐守回防指令') : t('社團駐守指令')}
                 </span>
               </span>
               {tacticalOrderSummary.totalAssigned > 0 && (
@@ -623,9 +636,9 @@ export function BuildingTacticalPanel({
                 onClick={() => onIssueTacticalOrder('defense', 'hunter')}
                 className="flex items-center justify-between rounded border border-[rgba(90,179,148,0.4)] bg-[#17231f] px-2 py-1.5 text-[11px] font-semibold text-[#f4ede4] hover:bg-[#1f302a] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
               >
-                <span>{t('1位獵影回防')}</span>
+                <span>{t('獵影駐守')}</span>
                 <span className="font-num text-[10px] text-[#8be8b9]">
-                  {tacticalOrderSummary.hunterAssigned}/{tacticalOrderSummary.hunterCap}
+                  ({tacticalOrderSummary.hunterAssigned}/{tacticalOrderSummary.hunterCap})
                 </span>
               </button>
               <button
@@ -638,9 +651,9 @@ export function BuildingTacticalPanel({
                 onClick={() => onIssueTacticalOrder('defense', 'breaker')}
                 className="flex items-center justify-between rounded border border-[rgba(232,147,7,0.4)] bg-[#241e16] px-2 py-1.5 text-[11px] font-semibold text-[#f4ede4] hover:bg-[#33291b] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
               >
-                <span>{t('1位破陣回防')}</span>
+                <span>{t('破陣駐守')}</span>
                 <span className="font-num text-[10px] text-[#f5c063]">
-                  {tacticalOrderSummary.breakerAssigned}/{tacticalOrderSummary.breakerCap}
+                  ({tacticalOrderSummary.breakerAssigned}/{tacticalOrderSummary.breakerCap})
                 </span>
               </button>
               <button
@@ -653,9 +666,9 @@ export function BuildingTacticalPanel({
                 onClick={() => onIssueTacticalOrder('defense', 'bulwark')}
                 className="flex items-center justify-between rounded border border-[rgba(119,183,209,0.4)] bg-[#192226] px-2 py-1.5 text-[11px] font-semibold text-[#f4ede4] hover:bg-[#212e34] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
               >
-                <span>{t('鐵壁回防')}</span>
+                <span>{t('鐵壁駐守')}</span>
                 <span className="font-num text-[10px] text-[#8fd4ef]">
-                  {tacticalOrderSummary.bulwarkAssigned}/{tacticalOrderSummary.bulwarkCap}
+                  ({tacticalOrderSummary.bulwarkAssigned}/{tacticalOrderSummary.bulwarkCap})
                 </span>
               </button>
               <button
@@ -668,12 +681,22 @@ export function BuildingTacticalPanel({
                 onClick={() => onIssueTacticalOrder('defense', 'member')}
                 className="flex items-center justify-between rounded border border-white/15 bg-[#1d2226] px-2 py-1.5 text-[11px] font-semibold text-[#f4ede4] hover:bg-[#283036] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
               >
-                <span>{t('1位成員回防')}</span>
+                <span>{t('成員駐守')}</span>
                 <span className="font-num text-[10px] text-[#c9d1d9]">
-                  {tacticalOrderSummary.memberAssigned}/{tacticalOrderSummary.memberCap}
+                  ({tacticalOrderSummary.memberAssigned}/{tacticalOrderSummary.memberCap})
                 </span>
               </button>
             </div>
+
+            <button
+              id="btn-order-defense-specific"
+              type="button"
+              onClick={() => onOpenSpecificMemberPicker('defense')}
+              className="flex w-full items-center justify-center gap-1.5 rounded border border-[rgba(90,179,148,0.55)] bg-[#162621] px-2.5 py-1.5 text-xs font-bold text-[#c5f7df] hover:bg-[#1e352e] transition-colors cursor-pointer"
+            >
+              <UserCheck className="h-3.5 w-3.5 text-[#7ae09c]" />
+              <span>{t('指定成員駐守')}</span>
+            </button>
 
             <button
               id="btn-order-defense-concentrated"

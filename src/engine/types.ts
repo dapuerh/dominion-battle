@@ -210,6 +210,25 @@ export interface HomeHallAttackAlert {
   }[]
 }
 
+export interface ClubMemberTacticalRosterItem {
+  unitId: string
+  name: string
+  role: MemberRole
+  rankInClub: number
+  basePower: number
+  effectivePower: number
+  stamina: number
+  maxStamina: number
+  status: 'idle' | 'moving' | 'in_pvp' | 'sieging' | 'dead'
+  currentBuildingId: string
+  currentBuildingName: string
+  assignedOrder: {
+    kind: TacticalOrderKind
+    targetBuildingId: string
+    targetBuildingName: string
+  } | null
+}
+
 export type ValhallaRouteMode = 'min_buildings' | 'min_hp'
 
 /** Command protocol for simulation & future multiplayer server */
@@ -237,6 +256,18 @@ export type GameCommand =
       buildingId: string
       kind: TacticalOrderKind
       role: TacticalOrderRole
+    }
+  | {
+      type: 'ASSIGN_UNIT_TACTICAL_ORDER'
+      clubId: string
+      unitId: string
+      buildingId: string
+      kind: TacticalOrderKind
+    }
+  | {
+      type: 'CLEAR_UNIT_TACTICAL_ORDER'
+      clubId: string
+      unitId: string
     }
   | {
       type: 'CLEAR_TACTICAL_ORDERS'

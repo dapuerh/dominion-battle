@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "title": "預設對局參數（20 社團・階梯分佈）",
-  "exportedAt": "2026-12-24T02:20:57.183Z",
+  "exportedAt": "2026-12-24T03:07:15.639Z",
   "clubs": [
     {
       "id": "club-1",
@@ -6437,8 +6437,9 @@
     {
       "q": -4,
       "r": 10,
-      "terrain": "plain",
-      "region": "southeast"
+      "terrain": "forest",
+      "region": "south",
+      "obstacleStyle": "crags"
     },
     {
       "q": -4,
@@ -7231,8 +7232,9 @@
     {
       "q": 0,
       "r": 12,
-      "terrain": "plain",
-      "region": "southeast"
+      "terrain": "forest",
+      "region": "south",
+      "obstacleStyle": "crags"
     },
     {
       "q": 0,

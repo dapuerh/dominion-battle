@@ -100,7 +100,7 @@ export function HomeScreen({ onOpenJsonPresets }: HomeScreenProps) {
               className="flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-gold)] px-8 py-3 text-sm font-bold text-[#12100c] hover:bg-[var(--accent-gold-hover)] transition-colors cursor-pointer shadow-lg"
             >
               <Play className="h-4 w-4 fill-current" />
-              <span>{t('開始遊戲')}</span>
+              <span>{t('開始模擬')}</span>
             </button>
 
             <button
