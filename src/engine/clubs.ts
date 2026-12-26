@@ -118,10 +118,14 @@ export function rankAllClubs(clubs: readonly ClubConfig[]): RankedClub[] {
       roleAssignments: club.roleAssignments,
     })
     const totalPower = club.members.reduce((sum, m) => sum + Math.max(0, m.basePower), 0)
+    const deployedPower = rankedMembers.reduce(
+      (sum, rm) => (rm.deployed ? sum + Math.max(0, rm.member.basePower) : sum),
+      0,
+    )
     const memberCount = club.members.length
     const deployedCount = rankedMembers.filter((rm) => rm.deployed).length
     const avgPower = memberCount > 0 ? Math.round(totalPower / memberCount) : 0
-    return { club, idx, totalPower, avgPower, memberCount, deployedCount, rankedMembers }
+    return { club, idx, totalPower, deployedPower, avgPower, memberCount, deployedCount, rankedMembers }
   })
 
   withTotals.sort((a, b) => {
@@ -138,6 +142,7 @@ export function rankAllClubs(clubs: readonly ClubConfig[]): RankedClub[] {
       club: { ...item.club, color: lockedColor },
       rank,
       totalPower: item.totalPower,
+      deployedPower: item.deployedPower,
       avgPower: item.avgPower,
       memberCount: item.memberCount,
       deployedCount: item.deployedCount,

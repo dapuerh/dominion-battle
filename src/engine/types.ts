@@ -44,6 +44,8 @@ export interface RankedClub {
   club: ClubConfig
   rank: number // 1..20
   totalPower: number
+  /** Sum of basePower of currently deployed members (shown as 社團臨時戰力 in Admin Editor only) */
+  deployedPower: number
   avgPower: number
   memberCount: number
   deployedCount: number

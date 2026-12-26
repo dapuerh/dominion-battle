@@ -261,7 +261,13 @@ describe('Stage 1 Core Engine', () => {
 
     const clubs35 = clubs.map((c) => (c.id === c1.id ? { ...c, deployCount: 35 } : c))
     const ranked35 = rankAllClubs(clubs35).find((rc) => rc.club.id === c1.id)!
+    const expectedTop35Power = rankedDefault.rankedMembers
+      .slice(0, 35)
+      .reduce((sum, rm) => sum + rm.member.basePower, 0)
     expect(ranked35.deployedCount).toBe(35)
+    expect(ranked35.totalPower).toBe(rankedDefault.totalPower)
+    expect(ranked35.deployedPower).toBe(expectedTop35Power)
+    expect(ranked35.deployedPower).toBeLessThan(ranked35.totalPower)
     for (const id of lowest5Ids) {
       expect(ranked35.rankedMembers.find((rm) => rm.member.id === id)?.deployed).toBe(false)
     }
@@ -269,24 +275,33 @@ describe('Stage 1 Core Engine', () => {
     const sim35 = new SimulationEngine(clubs35, tiles, rules, { aiEnabled: false })
     const c1Spawned = Object.values(sim35.units).filter((u) => u.clubId === c1.id)
     expect(c1Spawned).toHaveLength(35)
+    expect(sim35.clubs[c1.id].totalBasePower).toBe(rankedDefault.totalPower)
     for (const id of lowest5Ids) {
       expect(sim35.units[id]).toBeUndefined()
     }
 
-    // 2. Custom deployed member IDs -> only those specific members deploy
+    // 2. Custom deployed member IDs -> only those specific members deploy; totalPower unchanged, deployedPower reflects picks
     const pick3Ids = [
       rankedDefault.rankedMembers[0].member.id,
       rankedDefault.rankedMembers[10].member.id,
       rankedDefault.rankedMembers[39].member.id,
     ]
+    const expectedPick3Power =
+      rankedDefault.rankedMembers[0].member.basePower +
+      rankedDefault.rankedMembers[10].member.basePower +
+      rankedDefault.rankedMembers[39].member.basePower
     const clubsCustomDeploy = clubs.map((c) =>
       c.id === c1.id
         ? { ...c, deployCount: 3, customDeployedMemberIds: pick3Ids }
         : c,
     )
+    const rankedCustom = rankAllClubs(clubsCustomDeploy).find((rc) => rc.club.id === c1.id)!
+    expect(rankedCustom.totalPower).toBe(rankedDefault.totalPower)
+    expect(rankedCustom.deployedPower).toBe(expectedPick3Power)
     const simCustom = new SimulationEngine(clubsCustomDeploy, tiles, rules, { aiEnabled: false })
     const c1CustomSpawned = Object.values(simCustom.units).filter((u) => u.clubId === c1.id)
     expect(c1CustomSpawned.map((u) => u.id).sort()).toEqual([...pick3Ids].sort())
+    expect(simCustom.clubs[c1.id].totalBasePower).toBe(rankedDefault.totalPower)
 
     // 3. Custom roleAssignments -> reassigns Hunter/Breaker/Bulwark to lower-ranked members while enforcing caps (2/2/1)
     const m6 = rankedDefault.rankedMembers[5].member.id

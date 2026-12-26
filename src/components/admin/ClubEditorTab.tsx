@@ -467,7 +467,7 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
                     </div>
                     <span className="font-num text-[11px] text-[var(--text-muted)] shrink-0">
                       {rc.deployedCount < rc.memberCount
-                        ? `${t('上陣')} ${rc.deployedCount}/${rc.memberCount}${t('人')}`
+                        ? `${t('上陣')} ${rc.deployedCount}/${rc.memberCount}${t('人')} · ${t('臨時')} ${t(formatClubPowerYi(rc.deployedPower))}`
                         : `${rc.memberCount}/40${t('人')}`}
                     </span>
                   </div>
@@ -581,13 +581,30 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
 
                 {/* Power Summary & Quick Scaling */}
                 <div className="flex flex-col items-end gap-2.5 shrink-0">
-                  <div className="text-right">
-                    <div className="text-[11px] text-[var(--text-muted)]">{t('社團總戰力')}</div>
-                    <div className="font-num text-2xl font-bold text-[var(--accent-gold)] leading-tight">
-                      {t(formatClubPowerYi(selectedRanked.totalPower))}
+                  <div className="flex items-start gap-5 text-right">
+                    <div>
+                      <div className="text-[11px] text-[var(--text-muted)]">{t('社團臨時戰力')}</div>
+                      <div
+                        id="club-temp-power-display"
+                        className="font-num text-xl font-bold text-[#7cc4ff] leading-tight"
+                      >
+                        {t(formatClubPowerYi(selectedRanked.deployedPower))}
+                      </div>
+                      <div className="font-num text-[11px] text-[var(--text-muted)]">
+                        {t('上陣')} {selectedRanked.deployedCount}/{selectedRanked.memberCount}{t('人')}
+                      </div>
                     </div>
-                    <div className="font-num text-xs text-[var(--text-secondary)]">
-                      {t('人均')} {t(formatNumber(selectedRanked.avgPower))}
+                    <div>
+                      <div className="text-[11px] text-[var(--text-muted)]">{t('社團總戰力')}</div>
+                      <div
+                        id="club-total-power-display"
+                        className="font-num text-2xl font-bold text-[var(--accent-gold)] leading-tight"
+                      >
+                        {t(formatClubPowerYi(selectedRanked.totalPower))}
+                      </div>
+                      <div className="font-num text-xs text-[var(--text-secondary)]">
+                        {t('人均')} {t(formatNumber(selectedRanked.avgPower))}
+                      </div>
                     </div>
                   </div>
 
@@ -857,6 +874,23 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
                   </strong>{' '}
                   / {selectedRanked.memberCount} {t('人（依基礎戰力由高至低排列）')}
                 </p>
+                <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px]">
+                  <span className="text-[var(--text-muted)]">
+                    {t('社團總戰力')}：
+                    <strong className="font-num text-[var(--accent-gold)]">
+                      {t(formatClubPowerYi(selectedRanked.totalPower))}
+                    </strong>
+                  </span>
+                  <span className="text-[var(--text-muted)]">
+                    {t('社團臨時戰力')}：
+                    <strong
+                      id="deploy-modal-temp-power"
+                      className="font-num text-[#7cc4ff]"
+                    >
+                      {t(formatClubPowerYi(selectedRanked.deployedPower))}
+                    </strong>
+                  </span>
+                </div>
               </div>
               <button
                 id="btn-close-deploy-modal"
