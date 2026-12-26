@@ -7,6 +7,7 @@ import {
   createDefaultRules,
   generateClubsPreset,
   randomizeClubsMemberPower,
+  rankClubMembers,
   scaleClubPower,
   validateConfigBundle,
 } from '../engine'
@@ -23,6 +24,7 @@ import type {
   HexTileConfig,
   Language,
   MemberConfig,
+  MemberRole,
   PowerDistributionPreset,
   PvpWinRateTier,
 } from '../engine'
@@ -75,6 +77,14 @@ interface ConfigStoreState {
     patch: Partial<Pick<MemberConfig, 'name' | 'basePower' | 'serums'>>,
   ) => void
   resetClubSerums: (clubId: string) => void
+  setClubDeployCount: (clubId: string, count: number) => void
+  setClubDeployedMembers: (clubId: string, memberIds: string[]) => void
+  setClubMemberRole: (
+    clubId: string,
+    memberId: string,
+    role: MemberRole,
+  ) => { ok: boolean; reason?: string }
+  resetClubRoles: (clubId: string) => void
   deleteMember: (clubId: string, memberId: string) => void
   scaleClub: (clubId: string, percentDelta: number) => void
   replaceClubMembers: (clubId: string, members: MemberConfig[]) => void
@@ -274,14 +284,129 @@ export const useConfigStore = create<ConfigStoreState>()(
           lastSavedAt: new Date().toISOString(),
         })),
 
+      setClubDeployCount: (clubId, count) =>
+        set((state) => ({
+          clubs: state.clubs.map((c) => {
+            if (c.id !== clubId) return c
+            const clamped = Math.max(0, Math.min(c.members.length, Math.floor(count)))
+            return {
+              ...c,
+              deployCount: clamped,
+              customDeployedMemberIds: null,
+            }
+          }),
+          lastSavedAt: new Date().toISOString(),
+        })),
+
+      setClubDeployedMembers: (clubId, memberIds) =>
+        set((state) => ({
+          clubs: state.clubs.map((c) => {
+            if (c.id !== clubId) return c
+            const validIds = new Set(c.members.map((m) => m.id))
+            const deduped = Array.from(new Set(memberIds.filter((id) => validIds.has(id))))
+            return {
+              ...c,
+              deployCount: deduped.length,
+              customDeployedMemberIds: deduped,
+            }
+          }),
+          lastSavedAt: new Date().toISOString(),
+        })),
+
+      setClubMemberRole: (clubId, memberId, role) => {
+        const club = get().clubs.find((c) => c.id === clubId)
+        if (!club || !club.members.some((m) => m.id === memberId)) {
+          return { ok: false, reason: '找不到指定社團或成員' }
+        }
+
+        // Materialize current effective role assignments (custom or default top-5 by basePower)
+        const currentMap: Record<string, Exclude<MemberRole, 'normal'>> = {}
+        if (club.roleAssignments !== undefined) {
+          for (const [id, r] of Object.entries(club.roleAssignments)) {
+            if (club.members.some((m) => m.id === id)) {
+              currentMap[id] = r
+            }
+          }
+        } else {
+          const ranked = rankClubMembers(club.members)
+          for (const rm of ranked) {
+            if (rm.role !== 'normal') {
+              currentMap[rm.member.id] = rm.role
+            }
+          }
+        }
+
+        if (role === 'normal') {
+          delete currentMap[memberId]
+        } else {
+          // Rule: Single role per member — cannot hold more than one of [獵影]/[破陣]/[鐵壁]
+          if (currentMap[memberId] && currentMap[memberId] !== role) {
+            return {
+              ok: false,
+              reason: '同一成員不可同時擁有多個職位，請先解除原職位後再指定',
+            }
+          }
+          if (currentMap[memberId] === role) {
+            return { ok: true }
+          }
+          // Rule: Role caps are immutable (hunter 2, breaker 2, bulwark 1) — must unassign existing holder first!
+          const cap = role === 'bulwark' ? 1 : 2
+          const currentCount = Object.values(currentMap).filter((r) => r === role).length
+          if (currentCount >= cap) {
+            const label = role === 'hunter' ? '獵影' : role === 'breaker' ? '破陣' : '鐵壁'
+            return {
+              ok: false,
+              reason: `${label}職位已達上限（${cap}/${cap}），請先解除原成員職位後再指定`,
+            }
+          }
+          currentMap[memberId] = role
+        }
+
+        set((state) => ({
+          clubs: state.clubs.map((c) =>
+            c.id === clubId ? { ...c, roleAssignments: currentMap } : c,
+          ),
+          lastSavedAt: new Date().toISOString(),
+        }))
+        return { ok: true }
+      },
+
+      resetClubRoles: (clubId) =>
+        set((state) => ({
+          clubs: state.clubs.map((c) => {
+            if (c.id !== clubId) return c
+            const copy = { ...c }
+            delete copy.roleAssignments
+            return copy
+          }),
+          lastSavedAt: new Date().toISOString(),
+        })),
+
       deleteMember: (clubId, memberId) =>
         set((state) => ({
           clubs: applyLockedRankColors(
-            state.clubs.map((c) =>
-              c.id === clubId
-                ? { ...c, members: c.members.filter((m) => m.id !== memberId) }
-                : c,
-            ),
+            state.clubs.map((c) => {
+              if (c.id !== clubId) return c
+              const nextMembers = c.members.filter((m) => m.id !== memberId)
+              const nextCustomDeploy = Array.isArray(c.customDeployedMemberIds)
+                ? c.customDeployedMemberIds.filter((id) => id !== memberId)
+                : c.customDeployedMemberIds
+              const nextRoleAssignments = c.roleAssignments
+                ? Object.fromEntries(
+                    Object.entries(c.roleAssignments).filter(([id]) => id !== memberId),
+                  )
+                : undefined
+              return {
+                ...c,
+                members: nextMembers,
+                deployCount:
+                  typeof c.deployCount === 'number'
+                    ? Math.min(c.deployCount, nextMembers.length)
+                    : undefined,
+                customDeployedMemberIds: nextCustomDeploy,
+                roleAssignments: nextRoleAssignments,
+              }
+            }),
           ),
           lastSavedAt: new Date().toISOString(),
         })),

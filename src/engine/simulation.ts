@@ -402,6 +402,7 @@ export class SimulationEngine {
       this.clubOrder.push(clubState.id)
 
       for (const rm of rc.rankedMembers) {
+        if (!rm.deployed) continue
         const unit: UnitRuntimeState = {
           id: rm.member.id,
           clubId: clubState.id,

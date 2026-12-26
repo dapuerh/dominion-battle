@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  Check,
   Download,
   FileSpreadsheet,
   Lock,
@@ -9,22 +10,23 @@ import {
   Trash2,
   TrendingDown,
   TrendingUp,
+  UserCheck,
   Users,
+  X,
 } from 'lucide-react'
 import {
   CLUB_COLOR_NAMES_20,
-  COLOR_RING_META,
   MAX_MEMBERS_PER_CLUB,
   exportClubsToCsv,
   parsePowerValue,
   rankAllClubs,
 } from '../../engine'
-import type { ColorRing, RankedMember } from '../../engine'
+import type { MemberRole, RankedMember } from '../../engine'
 import { useConfigStore } from '../../store/useConfigStore'
 import { downloadCsvFile, formatClubPowerYi, formatNumber } from '../../utils/io'
 import { useT } from '../../utils/useT'
 import { CsvImportModal, GeneratorModal } from './ClubModals'
-import { ColorRingPill, RoleBadge } from './RoleBadge'
+import { RoleBadge } from './RoleBadge'
 
 interface ClubEditorTabProps {
   onNotify: (msg: string, tone?: 'ok' | 'error') => void
@@ -38,21 +40,25 @@ function MemberRow({
   item,
   clubId,
   clubTotalPower,
+  roleCounts,
   onUpdate,
+  onSetRole,
   onDelete,
 }: {
   item: RankedMember
   clubId: string
   clubTotalPower: number
+  roleCounts: { hunter: number; breaker: number; bulwark: number }
   onUpdate: (
     clubId: string,
     memberId: string,
     patch: { name?: string; basePower?: number; serums?: number },
   ) => void
+  onSetRole: (clubId: string, memberId: string, role: MemberRole) => void
   onDelete: (clubId: string, memberId: string) => void
 }) {
   const { t } = useT()
-  const { member, rankInClub, role, serums } = item
+  const { member, rankInClub, role, serums, deployed } = item
   const [nameDraft, setNameDraft] = useState(() => t(member.name))
   const [powerDraft, setPowerDraft] = useState(() => t(formatNumber(member.basePower)))
   const [serumDraft, setSerumDraft] = useState(String(serums))
@@ -103,20 +109,68 @@ function MemberRow({
   }
 
   const sharePct = clubTotalPower > 0 ? ((member.basePower / clubTotalPower) * 100).toFixed(1) : '0.0'
-  const isTop5 = rankInClub <= 5
   const hasCustomSerum = member.serums !== undefined
 
   return (
     <tr
       className={`border-b border-[var(--border-subtle)] transition-colors hover:bg-[var(--bg-hover)]/60 ${
-        isTop5 ? 'bg-[var(--bg-elevated)]/40' : ''
-      }`}
+        role !== 'normal' ? 'bg-[var(--bg-elevated)]/40' : ''
+      } ${!deployed ? 'opacity-50' : ''}`}
     >
-      <td className="py-2 pl-3 pr-2 font-num text-xs text-[var(--text-muted)] w-12">
-        #{rankInClub}
+      <td className="py-2 pl-3 pr-2 font-num text-xs text-[var(--text-muted)] w-14">
+        <div className="flex flex-col">
+          <span>#{rankInClub}</span>
+          {!deployed && (
+            <span className="text-[9px] font-semibold text-[var(--status-danger)]">
+              {t('未上陣')}
+            </span>
+          )}
+        </div>
       </td>
-      <td className="py-2 px-2 w-24">
-        <RoleBadge role={role} />
+      <td className="py-1.5 px-2 w-40">
+        {role !== 'normal' ? (
+          <div className="flex items-center gap-1.5">
+            <RoleBadge role={role} />
+            <button
+              type="button"
+              data-unassign-role={member.id}
+              onClick={() => onSetRole(clubId, member.id, 'normal')}
+              title={t('解除此成員職位，釋出名額供其他成員指定')}
+              className="rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)] hover:border-[var(--status-danger)] hover:text-[var(--status-danger)] cursor-pointer"
+            >
+              {t('解除')}
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1">
+            {(
+              [
+                { key: 'hunter', label: '獵影', count: roleCounts.hunter, cap: 2 },
+                { key: 'breaker', label: '破陣', count: roleCounts.breaker, cap: 2 },
+                { key: 'bulwark', label: '鐵壁', count: roleCounts.bulwark, cap: 1 },
+              ] as const
+            ).map((opt) => {
+              const full = opt.count >= opt.cap
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  data-assign-role={`${member.id}:${opt.key}`}
+                  disabled={full}
+                  title={
+                    full
+                      ? t(`${opt.label}已滿 (${opt.cap}/${opt.cap})，請先解除原成員職位`)
+                      : t(`指定為${opt.label}（剩餘 ${opt.cap - opt.count} 名額）`)
+                  }
+                  onClick={() => onSetRole(clubId, member.id, opt.key)}
+                  className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-gold)] hover:text-[var(--accent-gold)] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {t(opt.label)}
+                </button>
+              )
+            })}
+          </div>
+        )}
       </td>
       <td className="py-1.5 px-2">
         <input
@@ -196,15 +250,19 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
   const addMember = useConfigStore((s) => s.addMember)
   const updateMember = useConfigStore((s) => s.updateMember)
   const resetClubSerums = useConfigStore((s) => s.resetClubSerums)
+  const setClubDeployCount = useConfigStore((s) => s.setClubDeployCount)
+  const setClubDeployedMembers = useConfigStore((s) => s.setClubDeployedMembers)
+  const setClubMemberRole = useConfigStore((s) => s.setClubMemberRole)
+  const resetClubRoles = useConfigStore((s) => s.resetClubRoles)
   const deleteMember = useConfigStore((s) => s.deleteMember)
   const scaleClub = useConfigStore((s) => s.scaleClub)
 
   const [searchQuery, setSearchQuery] = useState('')
-  const [ringFilter, setRingFilter] = useState<ColorRing | 'all'>('all')
   const [newMemberName, setNewMemberName] = useState('')
   const [newMemberPower, setNewMemberPower] = useState('10000')
   const [customScalePct, setCustomScalePct] = useState('15')
   const [memberSearch, setMemberSearch] = useState('')
+  const [deployModalOpen, setDeployModalOpen] = useState(false)
 
   const [genOpen, setGenOpen] = useState(false)
   const [csvModal, setCsvModal] = useState<{ open: boolean; scope: 'single' | 'multi' }>({
@@ -227,11 +285,10 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
   const filteredRankedClubs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return rankedClubs.filter((rc) => {
-      if (ringFilter !== 'all' && rc.ring !== ringFilter) return false
       if (q && !rc.club.name.toLowerCase().includes(q)) return false
       return true
     })
-  }, [rankedClubs, searchQuery, ringFilter])
+  }, [rankedClubs, searchQuery])
 
   const selectedRanked =
     rankedClubs.find((rc) => rc.club.id === selectedClubId) ?? rankedClubs[0]
@@ -351,40 +408,8 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setRingFilter('all')}
-                className={`rounded px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
-                  ringFilter === 'all'
-                    ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
-                }`}
-              >
-                全部 (20)
-              </button>
-              {(['red', 'lightblue', 'mint', 'yellow'] as ColorRing[]).map((ring) => {
-                const meta = COLOR_RING_META[ring]
-                const active = ringFilter === ring
-                return (
-                  <button
-                    key={ring}
-                    type="button"
-                    onClick={() => setRingFilter(ring)}
-                    className={`flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
-                      active
-                        ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: meta.color }}
-                    />
-                    {meta.label}
-                  </button>
-                )
-              })}
+            <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+              <span>{t('共 20 組社團（依總戰力排序）')}</span>
             </div>
           </div>
 
@@ -423,7 +448,6 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
                       </span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <ColorRingPill ring={rc.ring} compact />
                       <span className="font-num text-xs font-semibold text-[var(--text-primary)] w-24 text-right">
                         {t(formatClubPowerYi(rc.totalPower))}
                       </span>
@@ -442,7 +466,9 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
                       />
                     </div>
                     <span className="font-num text-[11px] text-[var(--text-muted)] shrink-0">
-                      {rc.memberCount}/40人
+                      {rc.deployedCount < rc.memberCount
+                        ? `${t('上陣')} ${rc.deployedCount}/${rc.memberCount}${t('人')}`
+                        : `${rc.memberCount}/40${t('人')}`}
                     </span>
                   </div>
                 </button>
@@ -460,15 +486,48 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
                 <div className="flex-1 min-w-[260px] space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <span className="rounded bg-[var(--bg-canvas)] px-2 py-0.5 font-num text-xs font-bold text-[var(--accent-gold)] border border-[var(--border-subtle)]">
-                      總戰力第 {selectedRanked.rank} 名
+                      {t('總戰力第')} {selectedRanked.rank} {t('名')}
                     </span>
-                    <ColorRingPill ring={selectedRanked.ring} />
                     <span className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
                       <Users className="h-3.5 w-3.5" />
                       <span className="font-num">
                         {selectedRanked.memberCount} / {MAX_MEMBERS_PER_CLUB}
                       </span>
                     </span>
+
+                    {/* Club Expected Deployment Count + [指定成員上陣] */}
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1 text-xs">
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        {t('預計上陣人數')}
+                      </span>
+                      <input
+                        id="club-deploy-count-input"
+                        type="number"
+                        min={0}
+                        max={selectedRanked.memberCount}
+                        value={selectedRanked.deployedCount}
+                        onChange={(e) => {
+                          const v = Math.floor(Number(e.target.value))
+                          if (Number.isFinite(v)) {
+                            setClubDeployCount(selectedRanked.club.id, v)
+                          }
+                        }}
+                        aria-label={t('預計上陣人數')}
+                        className="w-12 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 py-0.5 text-right font-num text-xs font-bold text-[var(--accent-gold)] focus:border-[var(--accent-gold)] focus:outline-none"
+                      />
+                      <span className="font-num text-[11px] text-[var(--text-muted)]">
+                        / {selectedRanked.memberCount}
+                      </span>
+                      <button
+                        id="btn-open-deploy-modal"
+                        type="button"
+                        onClick={() => setDeployModalOpen(true)}
+                        className="ml-1 flex items-center gap-1 rounded border border-[rgba(214,164,75,0.45)] bg-[var(--accent-gold-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-gold)] hover:bg-[rgba(214,164,75,0.24)] cursor-pointer"
+                      >
+                        <UserCheck className="h-3 w-3" />
+                        <span>{t('指定成員上陣')}</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-2.5">
@@ -587,46 +646,74 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
                 </div>
               </div>
 
-              {/* Top-5 Badge Legend + Add Member Form */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5">
-                <div className="flex flex-wrap items-center gap-3 text-xs">
-                  <span className="text-[var(--text-muted)]">前 5 名自動職責：</span>
-                  <span className="flex items-center gap-1.5">
-                    <RoleBadge role="hunter" />
-                    <span className="text-[11px] text-[var(--text-secondary)]">#1–2 羽毛 -75%</span>
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <RoleBadge role="breaker" />
-                    <span className="text-[11px] text-[var(--text-secondary)]">#3–4 攻城 +1 傷</span>
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <RoleBadge role="bulwark" />
-                    <span className="text-[11px] text-[var(--text-secondary)]">#5 首戰 PvP 10s</span>
-                  </span>
-                </div>
+              {/* Role Legend (with live slot counts & reset) */}
+              {(() => {
+                const roleCounts = {
+                  hunter: selectedRanked.rankedMembers.filter((m) => m.role === 'hunter').length,
+                  breaker: selectedRanked.rankedMembers.filter((m) => m.role === 'breaker').length,
+                  bulwark: selectedRanked.rankedMembers.filter((m) => m.role === 'bulwark').length,
+                }
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5">
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                      <span className="text-[var(--text-muted)]">
+                        {t('職位上限（預設戰力前 5，先解除原職位後可改派）：')}
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <RoleBadge role="hunter" />
+                        <span className="font-num text-[11px] text-[var(--text-secondary)]">
+                          ({roleCounts.hunter}/2)
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <RoleBadge role="breaker" />
+                        <span className="font-num text-[11px] text-[var(--text-secondary)]">
+                          ({roleCounts.breaker}/2)
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <RoleBadge role="bulwark" />
+                        <span className="font-num text-[11px] text-[var(--text-secondary)]">
+                          ({roleCounts.bulwark}/1)
+                        </span>
+                      </span>
+                    </div>
 
-                <div className="flex items-center gap-3">
-                  <button
-                    id="btn-reset-club-serums"
-                    type="button"
-                    onClick={() => {
-                      resetClubSerums(selectedRanked.club.id)
-                      onNotify('已還原此社團預設血清分配（#1:30 → #8~20:2 → #21~30:1 → 末10:0）', 'ok')
-                    }}
-                    className="text-xs font-medium text-[var(--status-ok)] hover:underline cursor-pointer"
-                  >
-                    還原預設血清
-                  </button>
-                  <button
-                    id="btn-single-club-csv"
-                    type="button"
-                    onClick={() => setCsvModal({ open: true, scope: 'single' })}
-                    className="text-xs font-medium text-[var(--accent-gold)] hover:underline cursor-pointer"
-                  >
-                    貼上此社團 CSV 名單
-                  </button>
-                </div>
-              </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        id="btn-reset-club-roles"
+                        type="button"
+                        onClick={() => {
+                          resetClubRoles(selectedRanked.club.id)
+                          onNotify(t('已還原此社團預設職位（基礎戰力前 5 名）'), 'ok')
+                        }}
+                        className="text-xs font-medium text-[#77c7e8] hover:underline cursor-pointer"
+                      >
+                        {t('還原預設職位')}
+                      </button>
+                      <button
+                        id="btn-reset-club-serums"
+                        type="button"
+                        onClick={() => {
+                          resetClubSerums(selectedRanked.club.id)
+                          onNotify('已還原此社團預設血清分配（#1:30 → #8~20:2 → #21~30:1 → 末10:0）', 'ok')
+                        }}
+                        className="text-xs font-medium text-[var(--status-ok)] hover:underline cursor-pointer"
+                      >
+                        {t('還原預設血清')}
+                      </button>
+                      <button
+                        id="btn-single-club-csv"
+                        type="button"
+                        onClick={() => setCsvModal({ open: true, scope: 'single' })}
+                        className="text-xs font-medium text-[var(--accent-gold)] hover:underline cursor-pointer"
+                      >
+                        {t('貼上此社團 CSV 名單')}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })()}
 
               {/* Add Member + Filter Row */}
               <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -680,53 +767,201 @@ export function ClubEditorTab({ onNotify }: ClubEditorTabProps) {
 
             {/* Auto-sorted Member Table */}
             <div className="flex-1 overflow-y-auto">
-              <table className="w-full border-collapse text-left">
-                <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[11px] uppercase tracking-wider text-[var(--text-muted)] border-b border-[var(--border-default)]">
-                  <tr>
-                    <th className="py-2 pl-3 pr-2 font-medium w-12">順位</th>
-                    <th className="py-2 px-2 font-medium w-24">專屬職責</th>
-                    <th className="py-2 px-2 font-medium">玩家名稱（點擊即時編輯）</th>
-                    <th className="py-2 px-2 text-right font-medium w-32">
-                      基礎戰力
-                    </th>
-                    <th className="py-2 px-2 text-right font-medium w-24">
-                      血清（可編輯）
-                    </th>
-                    <th className="py-2 px-2 text-right font-medium w-16">佔比</th>
-                    <th className="py-2 pl-2 pr-3 text-right font-medium w-12">刪除</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredMembers.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={7}
-                        className="py-10 text-center text-xs text-[var(--text-muted)]"
-                      >
-                        目前無符合條件的成員資料
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredMembers.map((rm) => (
-                      <MemberRow
-                        key={rm.member.id}
-                        item={rm}
-                        clubId={selectedRanked.club.id}
-                        clubTotalPower={selectedRanked.totalPower}
-                        onUpdate={updateMember}
-                        onDelete={(cId, mId) => {
-                          deleteMember(cId, mId)
-                          onNotify('已移除該名成員並重新計算順位', 'ok')
-                        }}
-                      />
-                    ))
-                  )}
-                </tbody>
-              </table>
+              {(() => {
+                const roleCounts = {
+                  hunter: selectedRanked.rankedMembers.filter((m) => m.role === 'hunter').length,
+                  breaker: selectedRanked.rankedMembers.filter((m) => m.role === 'breaker').length,
+                  bulwark: selectedRanked.rankedMembers.filter((m) => m.role === 'bulwark').length,
+                }
+                const handleSetRole = (cId: string, mId: string, nextRole: MemberRole) => {
+                  const res = setClubMemberRole(cId, mId, nextRole)
+                  if (!res.ok) {
+                    onNotify(t(res.reason ?? '無法變更職位'), 'error')
+                  }
+                }
+                return (
+                  <table className="w-full border-collapse text-left">
+                    <thead className="sticky top-0 z-10 bg-[var(--bg-elevated)] text-[11px] uppercase tracking-wider text-[var(--text-muted)] border-b border-[var(--border-default)]">
+                      <tr>
+                        <th className="py-2 pl-3 pr-2 font-medium w-14">{t('順位')}</th>
+                        <th className="py-2 px-2 font-medium w-40">{t('專屬職責（可改派）')}</th>
+                        <th className="py-2 px-2 font-medium">{t('玩家名稱（點擊即時編輯）')}</th>
+                        <th className="py-2 px-2 text-right font-medium w-32">
+                          {t('基礎戰力')}
+                        </th>
+                        <th className="py-2 px-2 text-right font-medium w-24">
+                          {t('血清（可編輯）')}
+                        </th>
+                        <th className="py-2 px-2 text-right font-medium w-16">{t('佔比')}</th>
+                        <th className="py-2 pl-2 pr-3 text-right font-medium w-12">{t('刪除')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredMembers.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={7}
+                            className="py-10 text-center text-xs text-[var(--text-muted)]"
+                          >
+                            {t('目前無符合條件的成員資料')}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredMembers.map((rm) => (
+                          <MemberRow
+                            key={rm.member.id}
+                            item={rm}
+                            clubId={selectedRanked.club.id}
+                            clubTotalPower={selectedRanked.totalPower}
+                            roleCounts={roleCounts}
+                            onUpdate={updateMember}
+                            onSetRole={handleSetRole}
+                            onDelete={(cId, mId) => {
+                              deleteMember(cId, mId)
+                              onNotify('已移除該名成員並重新計算順位', 'ok')
+                            }}
+                          />
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                )
+              })()}
             </div>
           </section>
         )}
       </div>
+
+      {/* [指定成員上陣] Modal */}
+      {deployModalOpen && selectedRanked && (
+        <div
+          id="deploy-members-modal"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={() => setDeployModalOpen(false)}
+        >
+          <div
+            className="flex max-h-[84vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/80 px-5 py-3.5">
+              <div>
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                  {t('指定成員上陣')} — {t(selectedRanked.club.name)}
+                </h3>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  {t('目前已指定上陣')}{' '}
+                  <strong className="font-num text-[var(--accent-gold)]">
+                    {selectedRanked.deployedCount}
+                  </strong>{' '}
+                  / {selectedRanked.memberCount} {t('人（依基礎戰力由高至低排列）')}
+                </p>
+              </div>
+              <button
+                id="btn-close-deploy-modal"
+                type="button"
+                onClick={() => setDeployModalOpen(false)}
+                className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-5 py-2.5 text-xs">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setClubDeployCount(selectedRanked.club.id, selectedRanked.memberCount)
+                  }
+                  className="rounded border border-[var(--border-default)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-gold)] cursor-pointer"
+                >
+                  {t('全體上陣')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setClubDeployedMembers(selectedRanked.club.id, [])}
+                  className="rounded border border-[var(--border-default)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--status-danger)] cursor-pointer"
+                >
+                  {t('全部取消')}
+                </button>
+              </div>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {t('點擊成員即可切換上陣／未上陣')}
+              </span>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--border-subtle)] px-4 py-1">
+              {selectedRanked.rankedMembers.map((rm) => {
+                const toggleMember = () => {
+                  const currentIds = selectedRanked.rankedMembers
+                    .filter((m) => m.deployed)
+                    .map((m) => m.member.id)
+                  const nextIds = rm.deployed
+                    ? currentIds.filter((id) => id !== rm.member.id)
+                    : [...currentIds, rm.member.id]
+                  setClubDeployedMembers(selectedRanked.club.id, nextIds)
+                }
+                return (
+                  <button
+                    key={rm.member.id}
+                    type="button"
+                    data-deploy-toggle={rm.member.id}
+                    onClick={toggleMember}
+                    className={`flex w-full items-center justify-between gap-3 px-2 py-2 text-left text-xs transition-colors hover:bg-[var(--bg-hover)]/50 cursor-pointer ${
+                      !rm.deployed ? 'opacity-55' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border ${
+                          rm.deployed
+                            ? 'border-[var(--status-ok)] bg-[rgba(88,169,116,0.22)] text-[#8ee6a8]'
+                            : 'border-[var(--border-default)] bg-[var(--bg-input)] text-transparent'
+                        }`}
+                      >
+                        <Check className="h-3 w-3" />
+                      </span>
+                      <span className="font-num w-7 text-[11px] text-[var(--text-muted)]">
+                        #{rm.rankInClub}
+                      </span>
+                      <RoleBadge role={rm.role} />
+                      <span className="truncate font-semibold text-[var(--text-primary)]">
+                        {t(rm.member.name)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="font-num text-[11px] text-[var(--accent-gold)]">
+                        {t(formatNumber(rm.member.basePower))}
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                          rm.deployed
+                            ? 'bg-[rgba(88,169,116,0.18)] text-[#8ee6a8]'
+                            : 'bg-white/6 text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {rm.deployed ? t('上陣') : t('未上陣')}
+                      </span>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+
+            <div className="flex justify-end border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setDeployModalOpen(false)}
+                className="rounded-md bg-[var(--accent-gold)] px-4 py-1.5 text-xs font-bold text-[#12100c] hover:bg-[var(--accent-gold-hover)] cursor-pointer"
+              >
+                {t('完成')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modals */}
       <GeneratorModal

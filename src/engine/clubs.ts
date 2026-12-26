@@ -40,8 +40,11 @@ export function getDefaultSerumsForClubRank(
   return Math.max(2, 30 - (rankInClub - 1) * 4)
 }
 
-/** Sorts members descending by basePower and assigns 1-based rank, top-5 role badges, and effective serums */
-export function rankClubMembers(members: readonly MemberConfig[]): RankedMember[] {
+/** Sorts members descending by basePower and assigns 1-based rank, roles, effective serums, and deployment status */
+export function rankClubMembers(
+  members: readonly MemberConfig[],
+  options?: Pick<ClubConfig, 'deployCount' | 'customDeployedMemberIds' | 'roleAssignments'>,
+): RankedMember[] {
   const indexed = members.map((member, idx) => ({ member, idx }))
   indexed.sort((a, b) => {
     if (b.member.basePower !== a.member.basePower) {
@@ -50,17 +53,58 @@ export function rankClubMembers(members: readonly MemberConfig[]): RankedMember[
     return a.idx - b.idx
   })
   const total = indexed.length
+
+  const hasCustomDeploy = Array.isArray(options?.customDeployedMemberIds)
+  const customDeploySet = hasCustomDeploy
+    ? new Set(options!.customDeployedMemberIds!)
+    : null
+  const effectiveDeployLimit =
+    typeof options?.deployCount === 'number' && Number.isFinite(options.deployCount)
+      ? Math.max(0, Math.min(total, Math.floor(options.deployCount)))
+      : total
+
+  const hasCustomRoles = options?.roleAssignments !== undefined
+  const roleCounts: Record<'hunter' | 'breaker' | 'bulwark', number> = {
+    hunter: 0,
+    breaker: 0,
+    bulwark: 0,
+  }
+  const roleCaps: Record<'hunter' | 'breaker' | 'bulwark', number> = {
+    hunter: 2,
+    breaker: 2,
+    bulwark: 1,
+  }
+
   return indexed.map(({ member }, i) => {
     const rankInClub = i + 1
     const serums =
       typeof member.serums === 'number' && Number.isFinite(member.serums)
         ? Math.max(0, Math.floor(member.serums))
         : getDefaultSerumsForClubRank(rankInClub, total)
+
+    let role: MemberRole
+    if (hasCustomRoles) {
+      const assigned = options!.roleAssignments![member.id]
+      if (assigned && roleCounts[assigned] < roleCaps[assigned]) {
+        role = assigned
+        roleCounts[assigned] += 1
+      } else {
+        role = 'normal'
+      }
+    } else {
+      role = getRoleForClubRank(rankInClub)
+    }
+
+    const deployed = customDeploySet
+      ? customDeploySet.has(member.id)
+      : rankInClub <= effectiveDeployLimit
+
     return {
       member,
       rankInClub,
-      role: getRoleForClubRank(rankInClub),
+      role,
       serums,
+      deployed,
     }
   })
 }
@@ -68,11 +112,16 @@ export function rankClubMembers(members: readonly MemberConfig[]): RankedMember[
 /** Computes total power, global rank (1..20), locked rank color, color ring, and member roles for all clubs */
 export function rankAllClubs(clubs: readonly ClubConfig[]): RankedClub[] {
   const withTotals = clubs.map((club, idx) => {
-    const rankedMembers = rankClubMembers(club.members)
+    const rankedMembers = rankClubMembers(club.members, {
+      deployCount: club.deployCount,
+      customDeployedMemberIds: club.customDeployedMemberIds,
+      roleAssignments: club.roleAssignments,
+    })
     const totalPower = club.members.reduce((sum, m) => sum + Math.max(0, m.basePower), 0)
     const memberCount = club.members.length
+    const deployedCount = rankedMembers.filter((rm) => rm.deployed).length
     const avgPower = memberCount > 0 ? Math.round(totalPower / memberCount) : 0
-    return { club, idx, totalPower, avgPower, memberCount, rankedMembers }
+    return { club, idx, totalPower, avgPower, memberCount, deployedCount, rankedMembers }
   })
 
   withTotals.sort((a, b) => {
@@ -91,6 +140,7 @@ export function rankAllClubs(clubs: readonly ClubConfig[]): RankedClub[] {
       totalPower: item.totalPower,
       avgPower: item.avgPower,
       memberCount: item.memberCount,
+      deployedCount: item.deployedCount,
       ring: getColorRingForRank(rank),
       rankedMembers: item.rankedMembers,
     }

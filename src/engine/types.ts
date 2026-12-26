@@ -20,6 +20,8 @@ export interface RankedMember {
   role: MemberRole
   /** Effective initial serum count (custom override if set, otherwise rank-based default) */
   serums: number
+  /** Whether this member is scheduled to deploy into battle */
+  deployed: boolean
 }
 
 export type ColorRing = 'red' | 'lightblue' | 'mint' | 'yellow'
@@ -30,6 +32,12 @@ export interface ClubConfig {
   color: string
   description: string
   members: MemberConfig[]
+  /** Expected number of deployed members (default 40 / members.length; picks top-N by basePower unless customDeployedMemberIds is set) */
+  deployCount?: number
+  /** Explicit deployed member IDs when customized via [指定成員上陣]; null/undefined uses top deployCount by basePower */
+  customDeployedMemberIds?: string[] | null
+  /** Optional manual overrides for [獵影] (cap 2), [破陣] (cap 2), [鐵壁] (cap 1); undefined uses top-5 by basePower */
+  roleAssignments?: Record<string, Exclude<MemberRole, 'normal'>>
 }
 
 export interface RankedClub {
@@ -38,6 +46,7 @@ export interface RankedClub {
   totalPower: number
   avgPower: number
   memberCount: number
+  deployedCount: number
   ring: ColorRing
   rankedMembers: RankedMember[]
 }

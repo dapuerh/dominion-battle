@@ -4,6 +4,7 @@ import {
   MAX_CLUBS,
   MAX_MEMBERS_PER_CLUB,
   SeededRng,
+  createDefaultMapTiles,
   createDefaultRules,
   exportClubsToCsv,
   generateClubsPreset,
@@ -245,5 +246,79 @@ describe('Stage 1 Core Engine', () => {
     expect(clubB).toHaveLength(40)
     expect(clubB[39].name).toBe('遠征成員40')
     expect(res.ignoredOverflowCount).toBe(5)
+  })
+
+  it('supports deployCount (benches lowest basePower members), customDeployedMemberIds, and custom Hunter/Breaker/Bulwark roleAssignments with strict caps', async () => {
+    const { SimulationEngine } = await import('../simulation')
+    const tiles = createDefaultMapTiles()
+    const rules = createDefaultRules()
+    const clubs = generateClubsPreset('balanced', 909, 40)
+
+    // 1. Set Club #1 deployCount = 35 -> lowest 5 by basePower are NOT deployed, SimulationEngine spawns 35 units for Club #1
+    const c1 = clubs[0]
+    const rankedDefault = rankAllClubs(clubs).find((rc) => rc.club.id === c1.id)!
+    const lowest5Ids = rankedDefault.rankedMembers.slice(35).map((rm) => rm.member.id)
+
+    const clubs35 = clubs.map((c) => (c.id === c1.id ? { ...c, deployCount: 35 } : c))
+    const ranked35 = rankAllClubs(clubs35).find((rc) => rc.club.id === c1.id)!
+    expect(ranked35.deployedCount).toBe(35)
+    for (const id of lowest5Ids) {
+      expect(ranked35.rankedMembers.find((rm) => rm.member.id === id)?.deployed).toBe(false)
+    }
+
+    const sim35 = new SimulationEngine(clubs35, tiles, rules, { aiEnabled: false })
+    const c1Spawned = Object.values(sim35.units).filter((u) => u.clubId === c1.id)
+    expect(c1Spawned).toHaveLength(35)
+    for (const id of lowest5Ids) {
+      expect(sim35.units[id]).toBeUndefined()
+    }
+
+    // 2. Custom deployed member IDs -> only those specific members deploy
+    const pick3Ids = [
+      rankedDefault.rankedMembers[0].member.id,
+      rankedDefault.rankedMembers[10].member.id,
+      rankedDefault.rankedMembers[39].member.id,
+    ]
+    const clubsCustomDeploy = clubs.map((c) =>
+      c.id === c1.id
+        ? { ...c, deployCount: 3, customDeployedMemberIds: pick3Ids }
+        : c,
+    )
+    const simCustom = new SimulationEngine(clubsCustomDeploy, tiles, rules, { aiEnabled: false })
+    const c1CustomSpawned = Object.values(simCustom.units).filter((u) => u.clubId === c1.id)
+    expect(c1CustomSpawned.map((u) => u.id).sort()).toEqual([...pick3Ids].sort())
+
+    // 3. Custom roleAssignments -> reassigns Hunter/Breaker/Bulwark to lower-ranked members while enforcing caps (2/2/1)
+    const m6 = rankedDefault.rankedMembers[5].member.id
+    const m7 = rankedDefault.rankedMembers[6].member.id
+    const m8 = rankedDefault.rankedMembers[7].member.id
+    const m9 = rankedDefault.rankedMembers[8].member.id
+    const m10 = rankedDefault.rankedMembers[9].member.id
+    const m11 = rankedDefault.rankedMembers[10].member.id
+    const clubsCustomRoles = clubs.map((c) =>
+      c.id === c1.id
+        ? {
+            ...c,
+            roleAssignments: {
+              [m6]: 'hunter' as const,
+              [m7]: 'hunter' as const,
+              [m8]: 'hunter' as const, // 3rd hunter exceeds cap 2 -> must be demoted to normal!
+              [m9]: 'breaker' as const,
+              [m10]: 'breaker' as const,
+              [m11]: 'bulwark' as const,
+            },
+          }
+        : c,
+    )
+    const rankedRoles = rankAllClubs(clubsCustomRoles).find((rc) => rc.club.id === c1.id)!
+    const roleOf = (id: string) =>
+      rankedRoles.rankedMembers.find((rm) => rm.member.id === id)?.role
+    expect(roleOf(rankedDefault.rankedMembers[0].member.id)).toBe('normal')
+    expect(roleOf(m6)).toBe('hunter')
+    expect(roleOf(m7)).toBe('hunter')
+    expect(roleOf(m8)).toBe('normal') // strictly capped at 2 hunters!
+    expect(roleOf(m9)).toBe('breaker')
+    expect(roleOf(m10)).toBe('breaker')
+    expect(roleOf(m11)).toBe('bulwark')
   })
 })
