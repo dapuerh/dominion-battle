@@ -22,7 +22,7 @@ import type { DiplomacyRelation } from '../../engine'
 import { useConfigStore } from '../../store/useConfigStore'
 import { formatNumber } from '../../utils/io'
 import { useT } from '../../utils/useT'
-import { ColorRingPill, RoleBadge } from '../admin/RoleBadge'
+import { RoleBadge } from '../admin/RoleBadge'
 
 interface GameSetupWizardProps {
   onOpenJsonPresets: () => void
@@ -397,7 +397,6 @@ export function GameSetupWizard({ onOpenJsonPresets, onImportCsv }: GameSetupWiz
                             </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            <ColorRingPill ring={rc.ring} compact />
                             <span className="font-num text-xs font-semibold text-[var(--text-secondary)] w-16 text-right">
                               {formatNumber(rc.totalPower)}
                             </span>
