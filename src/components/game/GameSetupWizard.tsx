@@ -25,11 +25,11 @@ import { useT } from '../../utils/useT'
 import { RoleBadge } from '../admin/RoleBadge'
 
 interface GameSetupWizardProps {
-  onOpenJsonPresets: () => void
-  onImportCsv: () => void
+  onOpenCsvPresets: () => void
+  onImportCsvFile: () => void
 }
 
-export function GameSetupWizard({ onOpenJsonPresets, onImportCsv }: GameSetupWizardProps) {
+export function GameSetupWizard({ onOpenCsvPresets, onImportCsvFile }: GameSetupWizardProps) {
   const { t, language } = useT()
   const clubs = useConfigStore((s) => s.clubs)
   const mapTiles = useConfigStore((s) => s.mapTiles)
@@ -224,18 +224,18 @@ export function GameSetupWizard({ onOpenJsonPresets, onImportCsv }: GameSetupWiz
             {t('戰前準備設定')}
           </h1>
           <button
-            id="btn-setup-load-json"
+            id="btn-setup-csv-presets"
             type="button"
-            onClick={onOpenJsonPresets}
+            onClick={onOpenCsvPresets}
             className="flex items-center gap-1.5 rounded-md border border-[rgba(214,164,75,0.4)] bg-[var(--accent-gold-soft)] px-2.5 py-1.5 text-xs font-medium text-[var(--accent-gold)] hover:bg-[rgba(214,164,75,0.22)] transition-colors cursor-pointer"
           >
             <FolderOpen className="h-3.5 w-3.5" />
-            <span>{t('讀取對局參數 (json)')}</span>
+            <span>{t('CSV 參數庫')}</span>
           </button>
           <button
             id="btn-setup-import-csv"
             type="button"
-            onClick={onImportCsv}
+            onClick={onImportCsvFile}
             className="flex items-center gap-1.5 rounded-md border border-[rgba(88,169,116,0.45)] bg-[rgba(88,169,116,0.14)] px-2.5 py-1.5 text-xs font-medium text-[#8ee6a8] hover:bg-[rgba(88,169,116,0.24)] transition-colors cursor-pointer"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />

@@ -1,4 +1,3 @@
-import { useRef } from 'react'
 import {
   CheckCircle2,
   Download,
@@ -9,18 +8,17 @@ import {
   Home,
   Play,
   Settings2,
-  Upload,
 } from 'lucide-react'
+import { exportClubsToCsv, type AppMode } from '../../engine'
 import { useConfigStore } from '../../store/useConfigStore'
-import { downloadJsonFile, readFileAsText } from '../../utils/io'
+import { downloadCsvFile } from '../../utils/io'
+import { localizeText } from '../../utils/i18n'
 import { useT } from '../../utils/useT'
-import type { AppMode } from '../../engine'
 
 interface TopNavBarProps {
   onNotify: (msg: string, tone?: 'ok' | 'error') => void
-  onOpenJsonPresets: () => void
-  onImportCsv: () => void
-  onInvalidParamFile: (filename?: string) => void
+  onOpenCsvPresets: () => void
+  onImportCsvFile: () => void
 }
 
 const MODE_OPTIONS: { id: AppMode; label: string; icon: typeof Settings2 }[] = [
@@ -31,18 +29,15 @@ const MODE_OPTIONS: { id: AppMode; label: string; icon: typeof Settings2 }[] = [
 
 export function TopNavBar({
   onNotify,
-  onOpenJsonPresets,
-  onImportCsv,
-  onInvalidParamFile,
+  onOpenCsvPresets,
+  onImportCsvFile,
 }: TopNavBarProps) {
   const { t, language } = useT()
   const appMode = useConfigStore((s) => s.appMode)
   const setAppMode = useConfigStore((s) => s.setAppMode)
   const setLanguage = useConfigStore((s) => s.setLanguage)
   const lastSavedAt = useConfigStore((s) => s.lastSavedAt)
-  const exportConfigBundle = useConfigStore((s) => s.exportConfigBundle)
-  const importConfigBundle = useConfigStore((s) => s.importConfigBundle)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const clubs = useConfigStore((s) => s.clubs)
 
   const savedTimeLabel = (() => {
     try {
@@ -53,33 +48,12 @@ export function TopNavBar({
     }
   })()
 
-  const handleExportJson = () => {
-    const bundle = exportConfigBundle()
+  const handleExportCsv = () => {
     const stamp = new Date().toISOString().slice(0, 10)
-    downloadJsonFile(`hex-dominion-config-${stamp}.json`, bundle)
-    onNotify(t('已匯出完整 JSON 配置檔（可放入 json 資料夾重複讀取）'), 'ok')
-  }
-
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    try {
-      const text = await readFileAsText(file)
-      if (!text.trim()) {
-        onInvalidParamFile(file.name)
-        return
-      }
-      const parsed: unknown = JSON.parse(text)
-      const result = importConfigBundle(parsed)
-      if (result.ok) {
-        onNotify(`${t('成功匯入配置檔：')}${file.name}`, 'ok')
-      } else {
-        onInvalidParamFile(file.name)
-      }
-    } catch {
-      onInvalidParamFile(file.name)
-    }
+    const rawCsv = exportClubsToCsv(clubs)
+    const localizedCsv = localizeText(rawCsv, language)
+    downloadCsvFile(`hex-dominion-clubs-${stamp}.csv`, localizedCsv)
+    onNotify(t('已匯出全部 20 社團 CSV 參數檔（可放入 csv 資料夾重複讀取）'), 'ok')
   }
 
   return (
@@ -170,11 +144,11 @@ export function TopNavBar({
         </div>
 
         <button
-          id="btn-nav-load-json"
+          id="btn-nav-csv-presets"
           type="button"
-          onClick={onOpenJsonPresets}
+          onClick={onOpenCsvPresets}
           className="flex items-center gap-1.5 rounded-md border border-[rgba(214,164,75,0.4)] bg-[var(--accent-gold-soft)] px-2.5 py-1.5 text-xs font-medium text-[var(--accent-gold)] hover:bg-[rgba(214,164,75,0.22)] transition-colors cursor-pointer"
-          title={t('即時讀取 json 資料夾內的對局參數')}
+          title={t('即時讀取 csv 資料夾內的社團參數庫')}
         >
           <FolderOpen className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">{t('參數庫')}</span>
@@ -183,38 +157,23 @@ export function TopNavBar({
         <button
           id="btn-nav-import-csv"
           type="button"
-          onClick={onImportCsv}
+          onClick={onImportCsvFile}
           className="flex items-center gap-1.5 rounded-md border border-[rgba(88,169,116,0.45)] bg-[rgba(88,169,116,0.14)] px-2.5 py-1.5 text-xs font-medium text-[#8ee6a8] hover:bg-[rgba(88,169,116,0.24)] transition-colors cursor-pointer"
-          title={t('匯入 CSV 檔案（社團名稱、成員名稱、基礎戰力、血清數量）')}
+          title={t('匯入本機 CSV 檔案（社團名稱、成員名稱、基礎戰力、血清數量）')}
         >
           <FileSpreadsheet className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">{t('匯入 CSV')}</span>
         </button>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json,application/json"
-          className="hidden"
-          onChange={handleImportFile}
-        />
         <button
-          id="btn-import-json"
+          id="btn-nav-export-csv"
           type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="flex items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-        >
-          <Upload className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-          <span className="hidden sm:inline">{t('匯入 JSON')}</span>
-        </button>
-        <button
-          id="btn-export-json"
-          type="button"
-          onClick={handleExportJson}
+          onClick={handleExportCsv}
           className="flex items-center gap-1.5 rounded-md bg-[var(--accent-gold)] px-2.5 py-1.5 text-xs font-semibold text-[#12100c] hover:bg-[var(--accent-gold-hover)] transition-colors cursor-pointer"
+          title={t('匯出全部 20 社團為 CSV 檔案')}
         >
           <Download className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">{t('匯出 JSON')}</span>
+          <span className="hidden sm:inline">{t('匯出 CSV')}</span>
         </button>
       </div>
     </header>

@@ -13,7 +13,7 @@ import { RulesConfigTab } from './components/admin/RulesConfigTab'
 import { HomeScreen } from './components/game/HomeScreen'
 import { GameSetupWizard } from './components/game/GameSetupWizard'
 import { BattleArena } from './components/game/BattleArena'
-import { JsonPresetModal, ParamFileErrorModal } from './components/common/JsonPresetModal'
+import { ParamFileErrorModal } from './components/common/JsonPresetModal'
 import { CsvPresetModal } from './components/common/CsvPresetModal'
 
 const ADMIN_TABS: {
@@ -36,7 +36,6 @@ export default function App() {
   const csvFileInputRef = useRef<HTMLInputElement>(null)
 
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'error' } | null>(null)
-  const [jsonModalOpen, setJsonModalOpen] = useState(false)
   const [csvModalOpen, setCsvModalOpen] = useState(false)
   const [paramErrorFile, setParamErrorFile] = useState<{ open: boolean; filename?: string }>({
     open: false,
@@ -50,12 +49,12 @@ export default function App() {
     setToast({ msg, tone })
   }, [])
 
-  const openJsonPresets = useCallback(() => {
-    setJsonModalOpen(true)
+  const openCsvPresets = useCallback(() => {
+    setCsvModalOpen(true)
   }, [])
 
-  const openCsvImport = useCallback(() => {
-    setCsvModalOpen(true)
+  const triggerLocalCsvImport = useCallback(() => {
+    csvFileInputRef.current?.click()
   }, [])
 
   const showParamFileError = useCallback((filename?: string) => {
@@ -91,13 +90,6 @@ export default function App() {
     }
   }
 
-  const handlePresetLoaded = useCallback(
-    (filename: string) => {
-      notify(`${t('成功讀取對局參數檔：')}${filename}`, 'ok')
-    },
-    [notify, t],
-  )
-
   useEffect(() => {
     if (!toast) return
     const timer = window.setTimeout(() => setToast(null), 3600)
@@ -113,12 +105,6 @@ export default function App() {
         accept=".csv,text/csv,.txt"
         className="hidden"
         onChange={handleGlobalCsvFileChange}
-      />
-      <JsonPresetModal
-        open={jsonModalOpen}
-        onClose={() => setJsonModalOpen(false)}
-        onLoaded={handlePresetLoaded}
-        onInvalidFile={showParamFileError}
       />
       <CsvPresetModal
         open={csvModalOpen}
@@ -152,7 +138,7 @@ export default function App() {
   if (appMode === 'home') {
     return (
       <>
-        <HomeScreen onOpenJsonPresets={openJsonPresets} onImportCsv={openCsvImport} />
+        <HomeScreen onOpenCsvPresets={openCsvPresets} onImportCsvFile={triggerLocalCsvImport} />
         {globalOverlays}
       </>
     )
@@ -160,7 +146,10 @@ export default function App() {
   if (appMode === 'setup') {
     return (
       <>
-        <GameSetupWizard onOpenJsonPresets={openJsonPresets} onImportCsv={openCsvImport} />
+        <GameSetupWizard
+          onOpenCsvPresets={openCsvPresets}
+          onImportCsvFile={triggerLocalCsvImport}
+        />
         {globalOverlays}
       </>
     )
@@ -171,9 +160,8 @@ export default function App() {
       {!(appMode !== 'admin' && portraitCompactMode) && (
         <TopNavBar
           onNotify={notify}
-          onOpenJsonPresets={openJsonPresets}
-          onImportCsv={openCsvImport}
-          onInvalidParamFile={showParamFileError}
+          onOpenCsvPresets={openCsvPresets}
+          onImportCsvFile={triggerLocalCsvImport}
         />
       )}
 

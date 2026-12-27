@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
   BarChart3,
-  Download,
   FileSpreadsheet,
   RotateCcw,
   Search,
@@ -11,7 +10,7 @@ import {
 } from 'lucide-react'
 import { exportAnalyticsReportToCsv } from '../../engine'
 import type { MatchAnalyticsReport } from '../../engine'
-import { downloadCsvFile, downloadJsonFile, formatNumber } from '../../utils/io'
+import { downloadCsvFile, formatNumber } from '../../utils/io'
 import { localizeText } from '../../utils/i18n'
 import { useT } from '../../utils/useT'
 import { RoleBadge } from '../admin/RoleBadge'
@@ -60,12 +59,6 @@ export function SettlementModal({
   if (!open || !report) return null
 
   const champion = report.clubRankings[0]
-
-  const handleExportJson = () => {
-    const stamp = new Date().toISOString().slice(0, 10)
-    downloadJsonFile(`hex-dominion-report-seed-${report.seed}-${stamp}.json`, report)
-    onNotify(t('已匯出戰局平衡分析摘要（JSON）'), 'ok')
-  }
 
   const handleExportCsv = () => {
     const stamp = new Date().toISOString().slice(0, 10)
@@ -419,15 +412,6 @@ export function SettlementModal({
         {/* Footer: Balance Analytics Export & Replay Actions (Desktop only; portrait uses compact top bar) */}
         <div className="hidden sm:flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-6 py-3.5 shrink-0">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              id="btn-export-analytics-json"
-              type="button"
-              onClick={handleExportJson}
-              className="flex items-center gap-1.5 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-            >
-              <Download className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
-              <span>{t('匯出平衡報表 (JSON)')}</span>
-            </button>
             <button
               id="btn-export-analytics-csv"
               type="button"
