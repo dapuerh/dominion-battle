@@ -170,6 +170,8 @@ export type DiplomacyRelation = 'ally' | 'neutral' | 'hostile'
 
 export type AppMode = 'home' | 'setup' | 'admin' | 'spectate' | 'play'
 
+export type SimulationMode = 'single' | 'ally_coalition'
+
 export type AdminTab = 'clubs' | 'matchmaking' | 'map' | 'rules'
 
 /** Active yield/cede directive where `fromClubId` evacuates so `toClubId` can normally attack and capture `buildingId` */

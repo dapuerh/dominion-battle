@@ -23,7 +23,7 @@ export const DEFAULT_BUILDING_SPECS: Record<BuildingType, BuildingSpec> = {
     label: '社團大廳',
     hp: 150,
     points: 3,
-    description: '各社團復活點；安全期內受保護，混戰期解鎖，HP 歸 0 立刻淘汰',
+    description: '各社團出生點；安全期受保護、混戰期解鎖，出生點被任何社團佔領即一律淘汰',
   },
   strategic: {
     type: 'strategic',

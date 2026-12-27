@@ -38,11 +38,14 @@ export function GameSetupWizard({ onOpenCsvPresets, onImportCsvFile }: GameSetup
   const playerControlMemberId = useConfigStore((s) => s.playerControlMemberId)
   const diplomacy = useConfigStore((s) => s.diplomacy)
   const attackPriorityClubIds = useConfigStore((s) => s.attackPriorityClubIds)
+  const simulationMode = useConfigStore((s) => s.simulationMode)
 
   const setLanguage = useConfigStore((s) => s.setLanguage)
   const setAppMode = useConfigStore((s) => s.setAppMode)
+  const setSimulationMode = useConfigStore((s) => s.setSimulationMode)
   const updateRules = useConfigStore((s) => s.updateRules)
   const setPlayerControlTarget = useConfigStore((s) => s.setPlayerControlTarget)
+  const setPrimaryCoalitionClub = useConfigStore((s) => s.setPrimaryCoalitionClub)
   const setClubDiplomacy = useConfigStore((s) => s.setClubDiplomacy)
   const setDiplomacyBatch = useConfigStore((s) => s.setDiplomacyBatch)
   const resetDiplomacy = useConfigStore((s) => s.resetDiplomacy)
@@ -88,6 +91,30 @@ export function GameSetupWizard({ onOpenCsvPresets, onImportCsvFile }: GameSetup
         return { rc, hall, dist, relation }
       })
   }, [rankedClubs, selectedClub, matchmaking, myHall, diplomacy])
+
+  // Controlled allied coalition clubs (Primary club + all clubs set as 'ally')
+  const coalitionClubs = useMemo(() => {
+    if (!selectedClub) return []
+    const allies = other19Clubs.filter((item) => item.relation === 'ally').map((item) => item.rc)
+    return [selectedClub, ...allies]
+  }, [selectedClub, other19Clubs])
+
+  const isAllyCoalitionMode = simulationMode === 'ally_coalition'
+  const isCoalitionValid = !isAllyCoalitionMode || coalitionClubs.length >= 2
+
+  const handleToggleCoalitionClub = (rc: (typeof rankedClubs)[number]) => {
+    if (!selectedClub) return
+    if (rc.club.id === selectedClub.club.id) {
+      // Unchecking the primary club is allowed only if another coalition club exists to take over primary
+      const fallback = coalitionClubs.find((c) => c.club.id !== selectedClub.club.id)
+      if (!fallback) return
+      setPlayerControlTarget(fallback.club.id, fallback.rankedMembers[0]?.member.id ?? '')
+      setClubDiplomacy(rc.club.id, 'neutral')
+      return
+    }
+    const currentRel = diplomacy[rc.club.id] ?? 'neutral'
+    setClubDiplomacy(rc.club.id, currentRel === 'ally' ? 'neutral' : 'ally')
+  }
 
   // Non-ally (hostile & neutral) clubs ordered by configured attack priority
   const priorityTargets = useMemo(() => {
@@ -184,6 +211,7 @@ export function GameSetupWizard({ onOpenCsvPresets, onImportCsvFile }: GameSetup
   }
 
   const handleLaunch = () => {
+    if (!isCoalitionValid) return
     if (selectedClub && selectedMember) {
       setPlayerControlTarget(selectedClub.club.id, selectedMember.member.id)
       if (isTop4Club) {
@@ -197,12 +225,12 @@ export function GameSetupWizard({ onOpenCsvPresets, onImportCsvFile }: GameSetup
 
   const STEPS: { num: 1 | 2 | 3; label: string }[] = isTop4Club
     ? [
-        { num: 1, label: t('1. 選擇社團與視角') },
+        { num: 1, label: isAllyCoalitionMode ? t('1. 模擬模式與盟友聯軍') : t('1. 選擇社團與視角') },
         { num: 2, label: t('2. 19 社團外交設定') },
         { num: 3, label: t('3. AI 優先進攻次序') },
       ]
     : [
-        { num: 1, label: t('1. 選擇社團與視角') },
+        { num: 1, label: isAllyCoalitionMode ? t('1. 模擬模式與盟友聯軍') : t('1. 選擇社團與視角') },
         { num: 2, label: t('2. 19 社團外交設定') },
       ]
 
@@ -281,13 +309,17 @@ export function GameSetupWizard({ onOpenCsvPresets, onImportCsvFile }: GameSetup
           {STEPS.map((s) => {
             const active = activeStep === s.num
             const done = activeStep > s.num
+            const disabledTab = s.num > 1 && !isCoalitionValid
             return (
               <button
                 key={s.num}
                 id={`setup-step-tab-${s.num}`}
                 type="button"
-                onClick={() => setStep(s.num)}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition-colors cursor-pointer ${
+                disabled={disabledTab}
+                onClick={() => {
+                  if (!disabledTab) setStep(s.num)
+                }}
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${
                   active
                     ? 'bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] border border-[rgba(214,164,75,0.4)]'
                     : done
@@ -333,17 +365,94 @@ export function GameSetupWizard({ onOpenCsvPresets, onImportCsvFile }: GameSetup
       {/* Wizard Step Content */}
       <main className="flex-1 min-h-0 overflow-y-auto p-6">
         <div className="mx-auto max-w-5xl">
-          {/* STEP 1: Select Club & AI Spectate POV */}
+          {/* STEP 1: Simulation Mode + Select Club(s) & AI Spectate POV */}
           {activeStep === 1 && selectedClub && (
             <div className="space-y-4">
+              {/* Simulation Mode Selector: 單一社團模擬 vs 盟友社團模擬 */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <button
+                  id="btn-sim-mode-single"
+                  type="button"
+                  onClick={() => setSimulationMode('single')}
+                  className={`flex flex-col items-start gap-1 rounded-xl border p-3.5 text-left transition-all cursor-pointer ${
+                    !isAllyCoalitionMode
+                      ? 'border-[rgba(214,164,75,0.7)] bg-[var(--accent-gold-soft)] shadow-sm'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]/40'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                      <Users className="h-4 w-4 text-[var(--accent-gold)]" />
+                      <span>{t('單一社團模擬')}</span>
+                    </span>
+                    {!isAllyCoalitionMode && (
+                      <span className="rounded bg-[var(--accent-gold)] px-1.5 py-0.5 text-[10px] font-bold text-[#12100c]">
+                        {t('已選擇')}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                    {t('選定 1 個本家社團與觀戰視角，對局內手動指揮本家社團；盟友由 AI 自動協同。')}
+                  </p>
+                </button>
+
+                <button
+                  id="btn-sim-mode-ally"
+                  type="button"
+                  onClick={() => setSimulationMode('ally_coalition')}
+                  className={`flex flex-col items-start gap-1 rounded-xl border p-3.5 text-left transition-all cursor-pointer ${
+                    isAllyCoalitionMode
+                      ? 'border-[rgba(88,169,116,0.75)] bg-[rgba(88,169,116,0.14)] shadow-sm'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]/40'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                      <Handshake className="h-4 w-4 text-[var(--status-ok)]" />
+                      <span>{t('盟友社團模擬')}</span>
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                        isAllyCoalitionMode
+                          ? 'bg-[var(--status-ok)] text-[#0f1612]'
+                          : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {isAllyCoalitionMode
+                        ? `${t('已選')} ${coalitionClubs.length} ${t('社團')}`
+                        : t('最少 2 個社團')}
+                    </span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                    {t('勾選最少 2 個盟友社團組成聯軍；對局內可隨時切換並人手控制所有盟友社團指令（含盟友間互相讓出建築物與社團大廳）。')}
+                  </p>
+                </button>
+              </div>
+
+              {isAllyCoalitionMode && !isCoalitionValid && (
+                <div
+                  id="coalition-min-warning"
+                  className="flex items-center gap-2 rounded-lg border border-[rgba(217,91,83,0.5)] bg-[rgba(217,91,83,0.14)] px-3.5 py-2 text-xs font-semibold text-[#f7a8a2]"
+                >
+                  <ShieldAlert className="h-4 w-4 shrink-0" />
+                  <span>
+                    {t('盟友社團模擬模式最少需要設定 2 個社團（請在下方再勾選至少 1 個盟友社團）。')}
+                  </span>
+                </div>
+              )}
+
               <div>
                 <h2 className="text-lg font-bold text-[var(--text-primary)]">
-                  {t('選擇觀戰的社團與玩家視角（全 AI 觀戰模擬）')}
+                  {isAllyCoalitionMode
+                    ? t('勾選盟友聯軍社團與初始觀戰視角（最少 2 個社團）')
+                    : t('選擇觀戰的社團與玩家視角（全 AI 觀戰模擬）')}
                 </h2>
                 <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  {isTop4Club
-                    ? t('您選擇了戰力前 4 名社團，設定結盟關係後可進一步指定 AI 優先攻擊敵對／中立社團的次序')
-                    : t('下一步將設定其餘 19 個社團的結盟關係（戰力第 5 名起由系統自動隨機設定優先進攻次序）')}
+                  {isAllyCoalitionMode
+                    ? t('勾選的社團彼此自動結為盟友，對局中皆可手動下達戰術與讓地指令；預設 AI 盟友仍絕不主動互佔建築物。')
+                    : isTop4Club
+                      ? t('您選擇了戰力前 4 名社團，設定結盟關係後可進一步指定 AI 優先攻擊敵對／中立社團的次序')
+                      : t('下一步將設定其餘 19 個社團的結盟關係（戰力第 5 名起由系統自動隨機設定優先進攻次序）')}
                 </p>
               </div>
 
@@ -353,7 +462,9 @@ export function GameSetupWizard({ onOpenCsvPresets, onImportCsvFile }: GameSetup
                   <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)]">
                     <span className="flex items-center gap-1.5">
                       <Users className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
-                      {t('選擇社團（共 20 組）')}
+                      {isAllyCoalitionMode
+                        ? `${t('勾選聯軍社團')}（${coalitionClubs.length}/20，${t('最少 2 個')}）`
+                        : t('選擇社團（共 20 組）')}
                     </span>
                     <span className="text-[11px] text-[var(--text-muted)]">
                       {t('依總戰力排序')}
@@ -361,25 +472,45 @@ export function GameSetupWizard({ onOpenCsvPresets, onImportCsvFile }: GameSetup
                   </div>
                   <div className="max-h-[420px] overflow-y-auto divide-y divide-[var(--border-subtle)]">
                     {rankedClubs.map((rc) => {
-                      const active = rc.club.id === selectedClub.club.id
+                      const isPrimary = rc.club.id === selectedClub.club.id
+                      const isAllySelected =
+                        isPrimary || (diplomacy[rc.club.id] ?? 'neutral') === 'ally'
+                      const active = isAllyCoalitionMode ? isAllySelected : isPrimary
                       const hall = matchmaking.assignmentByClubId[rc.club.id]?.hall
                       return (
-                        <button
+                        <div
                           key={rc.club.id}
-                          type="button"
-                          onClick={() =>
-                            setPlayerControlTarget(
-                              rc.club.id,
-                              rc.rankedMembers[0]?.member.id ?? '',
-                            )
-                          }
+                          onClick={() => {
+                            if (isAllyCoalitionMode) {
+                              handleToggleCoalitionClub(rc)
+                            } else {
+                              setPlayerControlTarget(
+                                rc.club.id,
+                                rc.rankedMembers[0]?.member.id ?? '',
+                              )
+                            }
+                          }}
+                          data-coalition-club={rc.club.id}
                           className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors cursor-pointer ${
                             active
-                              ? 'bg-[var(--accent-gold-soft)]'
+                              ? isAllyCoalitionMode
+                                ? 'bg-[rgba(88,169,116,0.14)]'
+                                : 'bg-[var(--accent-gold-soft)]'
                               : 'hover:bg-[var(--bg-hover)]/50'
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
+                            {isAllyCoalitionMode && (
+                              <span
+                                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                  isAllySelected
+                                    ? 'border-[var(--status-ok)] bg-[rgba(88,169,116,0.28)] text-[#8ee6a8]'
+                                    : 'border-[var(--border-default)] bg-[var(--bg-canvas)]'
+                                }`}
+                              >
+                                {isAllySelected && <Check className="h-3 w-3" />}
+                              </span>
+                            )}
                             <span className="w-6 font-num text-xs font-bold text-[var(--accent-gold)] shrink-0">
                               #{rc.rank}
                             </span>
@@ -388,8 +519,20 @@ export function GameSetupWizard({ onOpenCsvPresets, onImportCsvFile }: GameSetup
                               style={{ backgroundColor: rc.club.color }}
                             />
                             <div className="min-w-0">
-                              <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                                {t(rc.club.name)}
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                                  {t(rc.club.name)}
+                                </span>
+                                {isAllyCoalitionMode && isPrimary && (
+                                  <span className="rounded bg-[var(--accent-gold-soft)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--accent-gold)] shrink-0">
+                                    {t('主視角')}
+                                  </span>
+                                )}
+                                {isAllyCoalitionMode && !isPrimary && isAllySelected && (
+                                  <span className="rounded bg-[rgba(88,169,116,0.22)] px-1.5 py-0.5 text-[9px] font-bold text-[#8ee6a8] shrink-0">
+                                    {t('盟友可控')}
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[10px] text-[var(--text-muted)]">
                                 {hall ? t(hall.name) : ''}
@@ -397,11 +540,26 @@ export function GameSetupWizard({ onOpenCsvPresets, onImportCsvFile }: GameSetup
                             </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
+                            {isAllyCoalitionMode && isAllySelected && !isPrimary && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setPrimaryCoalitionClub(
+                                    rc.club.id,
+                                    rc.rankedMembers[0]?.member.id ?? '',
+                                  )
+                                }}
+                                className="rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-gold)] hover:text-[var(--accent-gold)] cursor-pointer"
+                              >
+                                {t('設為主視角')}
+                              </button>
+                            )}
                             <span className="font-num text-xs font-semibold text-[var(--text-secondary)] w-16 text-right">
                               {formatNumber(rc.totalPower)}
                             </span>
                           </div>
-                        </button>
+                        </div>
                       )
                     })}
                   </div>
@@ -418,6 +576,39 @@ export function GameSetupWizard({ onOpenCsvPresets, onImportCsvFile }: GameSetup
                       {selectedClub.memberCount} {t('人')}
                     </span>
                   </div>
+                  {isAllyCoalitionMode && coalitionClubs.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 px-3 py-2 text-[11px]">
+                      <span className="text-[var(--text-muted)] shrink-0">
+                        {t('已選盟友聯軍')}：
+                      </span>
+                      {coalitionClubs.map((c) => {
+                        const isCur = c.club.id === selectedClub.club.id
+                        return (
+                          <button
+                            key={c.club.id}
+                            type="button"
+                            onClick={() =>
+                              setPrimaryCoalitionClub(
+                                c.club.id,
+                                c.rankedMembers[0]?.member.id ?? '',
+                              )
+                            }
+                            className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold cursor-pointer ${
+                              isCur
+                                ? 'border-[var(--accent-gold)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
+                                : 'border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            <span
+                              className="h-2 w-2 rounded-xs shrink-0"
+                              style={{ backgroundColor: c.club.color }}
+                            />
+                            <span>#{c.rank} {t(c.club.name)}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
                   <div className="max-h-[420px] overflow-y-auto divide-y divide-[var(--border-subtle)]">
                     {selectedClub.rankedMembers.map((rm) => {
                       const active = rm.member.id === selectedMember?.member.id
@@ -787,27 +978,38 @@ export function GameSetupWizard({ onOpenCsvPresets, onImportCsvFile }: GameSetup
           <span>{activeStep === 1 ? t('返回主界面') : t('上一步')}</span>
         </button>
 
-        {activeStep < maxStep ? (
-          <button
-            id="btn-setup-next"
-            type="button"
-            onClick={() => setStep((activeStep + 1) as 1 | 2 | 3)}
-            className="flex items-center gap-1.5 rounded-md bg-[var(--accent-gold)] px-6 py-2 text-xs font-bold text-[#12100c] hover:bg-[var(--accent-gold-hover)] cursor-pointer"
-          >
-            <span>{t('下一步')}</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        ) : (
-          <button
-            id="btn-enter-battle"
-            type="button"
-            onClick={handleLaunch}
-            className="flex items-center gap-2 rounded-md bg-[var(--accent-gold)] px-7 py-2 text-xs font-bold text-[#12100c] hover:bg-[var(--accent-gold-hover)] cursor-pointer"
-          >
-            <Play className="h-3.5 w-3.5 fill-current" />
-            <span>{t('進入 AI 觀戰視角')}</span>
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          {!isCoalitionValid && (
+            <span className="text-xs font-semibold text-[#f7a8a2]">
+              {t('盟友社團模擬模式最少需要設定 2 個社團')}
+            </span>
+          )}
+          {activeStep < maxStep ? (
+            <button
+              id="btn-setup-next"
+              type="button"
+              disabled={!isCoalitionValid}
+              onClick={() => setStep((activeStep + 1) as 1 | 2 | 3)}
+              className="flex items-center gap-1.5 rounded-md bg-[var(--accent-gold)] px-6 py-2 text-xs font-bold text-[#12100c] hover:bg-[var(--accent-gold-hover)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <span>{t('下一步')}</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            <button
+              id="btn-enter-battle"
+              type="button"
+              disabled={!isCoalitionValid}
+              onClick={handleLaunch}
+              className="flex items-center gap-2 rounded-md bg-[var(--accent-gold)] px-7 py-2 text-xs font-bold text-[#12100c] hover:bg-[var(--accent-gold-hover)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" />
+              <span>
+                {isAllyCoalitionMode ? t('進入盟友社團模擬') : t('進入 AI 觀戰視角')}
+              </span>
+            </button>
+          )}
+        </div>
       </footer>
     </div>
   )

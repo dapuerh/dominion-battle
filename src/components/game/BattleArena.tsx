@@ -89,6 +89,7 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
   const setAppMode = useConfigStore((s) => s.setAppMode)
   const playerControlClubId = useConfigStore((s) => s.playerControlClubId)
   const playerControlMemberId = useConfigStore((s) => s.playerControlMemberId)
+  const simulationMode = useConfigStore((s) => s.simulationMode)
 
   const rankedClubs = useMemo(() => rankAllClubs(clubs), [clubs])
 
@@ -101,6 +102,23 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
     homeClubObj?.rankedMembers[0]?.member.id ??
     null
 
+  // In 盟友社團模擬 mode, user manually commands ALL allied coalition clubs (Primary + all 'ally' clubs)
+  const controlledClubIds = useMemo(() => {
+    if (!homeClubObj) return []
+    if (simulationMode !== 'ally_coalition') return [homeClubObj.club.id]
+    const ids = [homeClubObj.club.id]
+    for (const rc of rankedClubs) {
+      if (rc.club.id !== homeClubObj.club.id && diplomacy[rc.club.id] === 'ally') {
+        ids.push(rc.club.id)
+      }
+    }
+    return ids
+  }, [homeClubObj, simulationMode, rankedClubs, diplomacy])
+
+  const [activeCommandClubId, setActiveCommandClubId] = useState<string>(
+    () => homeClubObj?.club.id ?? '',
+  )
+
   // Live Spectate POV Club & Member (can switch freely during simulation without resetting the match!)
   const [viewClubId, setViewClubId] = useState<string>(() => homeClubObj?.club.id ?? '')
   const [viewUnitId, setViewUnitId] = useState<string>(() => initialMemberId ?? '')
@@ -108,11 +126,18 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
   const lastTrackedCoordRef = useRef<{ q: number; r: number } | null>(null)
 
   useEffect(() => {
-    if (homeClubObj) setViewClubId(homeClubObj.club.id)
+    if (homeClubObj) {
+      setViewClubId(homeClubObj.club.id)
+      setActiveCommandClubId(homeClubObj.club.id)
+    }
     if (initialMemberId) setViewUnitId(initialMemberId)
     setFollowMemberCamera(false)
     lastTrackedCoordRef.current = null
-  }, [homeClubObj?.club.id, initialMemberId])
+  }, [homeClubObj?.club.id, initialMemberId, simulationMode])
+
+  const effectiveCommandClubId = controlledClubIds.includes(activeCommandClubId)
+    ? activeCommandClubId
+    : homeClubObj?.club.id ?? ''
 
   const selectedClubObj =
     rankedClubs.find((rc) => rc.club.id === viewClubId) ?? homeClubObj
@@ -320,11 +345,35 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
 
   const engine = engineRef.current
 
+  const controlledClubsList = useMemo(() => {
+    if (!engine) return []
+    return controlledClubIds
+      .map((id) => engine.clubs[id])
+      .filter((c): c is NonNullable<typeof c> => Boolean(c))
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        color: c.color,
+        eliminated: c.eliminated,
+      }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, controlledClubIds, simVersion])
+
+  // Auto-fallback if currently commanded coalition club gets eliminated
+  const resolvedCommandClubId = useMemo(() => {
+    if (!engine) return effectiveCommandClubId
+    const cur = engine.clubs[effectiveCommandClubId]
+    if (cur && !cur.eliminated) return cur.id
+    const firstAlive = controlledClubIds.find((id) => engine.clubs[id] && !engine.clubs[id].eliminated)
+    return firstAlive ?? effectiveCommandClubId
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, effectiveCommandClubId, controlledClubIds, simVersion])
+
   const snapshot: BattleRenderSnapshot | null = useMemo(() => {
     if (!engine) return null
-    return engine.getRenderSnapshot(activeFocusUnitId)
+    return engine.getRenderSnapshot(activeFocusUnitId, resolvedCommandClubId || null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine, simVersion, activeFocusUnitId])
+  }, [engine, simVersion, activeFocusUnitId, resolvedCommandClubId])
 
   const liveClubStandings = useMemo(() => {
     if (!engine) return []
@@ -341,7 +390,7 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
   const focusUnit =
     engine && activeFocusUnitId ? engine.units[activeFocusUnitId] ?? null : null
   const focusClub =
-    engine && homeClubObj ? engine.clubs[homeClubObj.club.id] ?? null : null
+    engine && resolvedCommandClubId ? engine.clubs[resolvedCommandClubId] ?? null : null
   const focusActiveDuel =
     engine && focusUnit?.duelId ? engine.duels[focusUnit.duelId] ?? null : null
 
@@ -364,9 +413,9 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
 
   const selectedBuildingQueues = useMemo(() => {
     if (!engine || !selectedBuildingId) return null
-    return engine.getBuildingQueues(selectedBuildingId, homeClubObj?.club.id ?? null)
+    return engine.getBuildingQueues(selectedBuildingId, resolvedCommandClubId || null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine, selectedBuildingId, homeClubObj?.club.id, simVersion])
+  }, [engine, selectedBuildingId, resolvedCommandClubId, simVersion])
 
   const travelSecondsToSelected = useMemo(() => {
     if (!engine || !focusUnit || !selectedBuildingId) return null
@@ -376,9 +425,39 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, focusUnit, selectedBuildingId, simVersion])
 
+  const handleSelectCommandClub = (clubId: string, panToHall = false) => {
+    if (!controlledClubIds.includes(clubId)) return
+    setActiveCommandClubId(clubId)
+    if (panToHall) {
+      const target = rankedClubs.find((rc) => rc.club.id === clubId)
+      const firstMemberId = target?.rankedMembers[0]?.member.id ?? ''
+      setViewClubId(clubId)
+      setViewUnitId(firstMemberId)
+      setFollowMemberCamera(false)
+      lastTrackedCoordRef.current = null
+      const hallId = engineRef.current?.clubs[clubId]?.homeHallId
+      const hall = hallId ? engineRef.current?.buildings[hallId] : undefined
+      if (hall) {
+        setSelectedBuildingId(hall.id)
+        setFocusCoord({ q: hall.q, r: hall.r, nonce: Date.now() })
+      }
+    }
+  }
+
   const handleMapTileClick = (tile: HexTileConfig) => {
     if (!tile.building || !engine) return
     const bId = tile.building.id
+    const b = engine.buildings[bId]
+    // In Ally Coalition mode, clicking a building owned by one of our controlled allies automatically
+    // switches command focus to that owning ally so its cede/defense commands are immediately ready!
+    if (
+      simulationMode === 'ally_coalition' &&
+      b?.ownerClubId &&
+      controlledClubIds.includes(b.ownerClubId) &&
+      !engine.clubs[b.ownerClubId]?.eliminated
+    ) {
+      setActiveCommandClubId(b.ownerClubId)
+    }
     setSelectedBuildingId(bId)
     // Clicking ANY building (captured or uncaptured) opens the Tactical Building Panel (right in landscape, bottom in portrait)
     setBuildingPanelOpen(true)
@@ -1328,6 +1407,8 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
                   queues={selectedBuildingQueues}
                   focusUnit={focusUnit}
                   focusClub={focusClub}
+                  controlledClubs={controlledClubsList}
+                  onSelectCommandClub={(cId) => handleSelectCommandClub(cId, false)}
                   rules={rules}
                   isReachableTarget={Boolean(
                     snapshot?.controlledReachableTargets.has(selectedBuilding.id),
@@ -1430,6 +1511,8 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
               queues={selectedBuildingQueues}
               focusUnit={focusUnit}
               focusClub={focusClub}
+              controlledClubs={controlledClubsList}
+              onSelectCommandClub={(cId) => handleSelectCommandClub(cId, false)}
               rules={rules}
               isReachableTarget={Boolean(
                 snapshot?.controlledReachableTargets.has(selectedBuilding.id),
@@ -1538,6 +1621,9 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
                   const firstMemberId = target?.rankedMembers[0]?.member.id ?? ''
                   setViewClubId(cId)
                   setViewUnitId(firstMemberId)
+                  if (controlledClubIds.includes(cId)) {
+                    setActiveCommandClubId(cId)
+                  }
                   setFollowMemberCamera(false)
                   lastTrackedCoordRef.current = null
                   const eng = engineRef.current
@@ -1627,6 +1713,56 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
                 </div>
               )
             })()}
+
+            {/* Ally Coalition Manual Command Switcher (盟友社團模擬) */}
+            {controlledClubsList.length > 1 && (
+              <div
+                id="coalition-command-switcher"
+                className="rounded-lg border border-[rgba(88,169,116,0.45)] bg-[rgba(88,169,116,0.08)] p-2.5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="flex items-center gap-1 font-bold text-[#8ee6a8]">
+                    <Handshake className="h-3.5 w-3.5" />
+                    <span>{t('盟友社團指揮切換')}</span>
+                  </span>
+                  {focusClub && (
+                    <span className="truncate font-semibold text-[var(--accent-gold)] max-w-[120px]">
+                      {t(focusClub.name)}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {controlledClubsList.map((c) => {
+                    const active = focusClub?.id === c.id
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        data-sidebar-cmd-club={c.id}
+                        disabled={c.eliminated}
+                        onClick={() => handleSelectCommandClub(c.id, true)}
+                        className={`flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${
+                          active
+                            ? 'border-[var(--accent-gold)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
+                            : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <span
+                          className="h-2.5 w-2.5 rounded-xs shrink-0"
+                          style={{ backgroundColor: c.color }}
+                        />
+                        <span className="truncate max-w-[110px]">{t(c.name)}</span>
+                        {c.eliminated && (
+                          <span className="text-[10px] text-[var(--status-danger)]">
+                            ({t('淘汰')})
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Home Club Tactical Directives: Min-Building & Lowest-HP Valhalla Rush (75% AI) */}
             {focusClub && !focusClub.eliminated && (

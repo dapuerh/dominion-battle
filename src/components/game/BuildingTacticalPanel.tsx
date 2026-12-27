@@ -36,6 +36,8 @@ interface BuildingTacticalPanelProps {
   queues: BuildingQueuesSnapshot
   focusUnit: UnitRuntimeState | null
   focusClub: ClubRuntimeState | null
+  controlledClubs?: { id: string; name: string; color: string; eliminated: boolean }[]
+  onSelectCommandClub?: (clubId: string) => void
   rules: GameRulesConfig
   isReachableTarget: boolean
   travelSecondsToBuilding: number | null
@@ -204,6 +206,8 @@ export function BuildingTacticalPanel({
   queues,
   focusUnit,
   focusClub,
+  controlledClubs,
+  onSelectCommandClub,
   rules,
   isReachableTarget,
   travelSecondsToBuilding,
@@ -330,6 +334,49 @@ export function BuildingTacticalPanel({
         </div>
       )}
 
+      {/* Ally Coalition Command Switcher (shown in 盟友社團模擬 mode with >=2 controlled allies) */}
+      {controlledClubs && controlledClubs.length > 1 && onSelectCommandClub && (
+        <div
+          id="panel-command-club-switcher"
+          className="border-b border-white/12 bg-[#11181c] px-3.5 py-2 space-y-1.5"
+        >
+          <div className="flex items-center justify-between text-[10px] font-semibold text-[#8ee6a8]">
+            <span>{t('盟友社團指揮切換（點選社團下達指令）')}</span>
+            {focusClub && (
+              <span className="text-[#eccd14] truncate max-w-[140px]">
+                {t('指揮中')}：{t(focusClub.name)}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {controlledClubs.map((c) => {
+              const active = focusClub?.id === c.id
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  data-panel-cmd-club={c.id}
+                  disabled={c.eliminated}
+                  onClick={() => onSelectCommandClub(c.id)}
+                  className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${
+                    active
+                      ? 'border-[#eccd14] bg-[rgba(236,205,20,0.18)] text-[#fde68a]'
+                      : 'border-white/15 bg-white/5 text-[#cfd4d8] hover:border-white/35 hover:text-white'
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 rounded-xs shrink-0"
+                    style={{ backgroundColor: c.color }}
+                  />
+                  <span className="truncate max-w-[100px]">{t(c.name)}</span>
+                  {c.eliminated && <span className="text-[#f3938b]">({t('淘汰')})</span>}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       {/* 2. Selected Building Header (名稱 + 發送定位 + 佔領提供積分 + 耐久血條) */}
       <div className="border-b border-white/12 bg-[#161c20] px-3.5 py-3 space-y-2">
         <div className="flex items-center justify-between gap-2">
@@ -388,33 +435,47 @@ export function BuildingTacticalPanel({
             onClick={onRequestAllyYield}
             className="flex w-full items-center justify-center gap-1.5 rounded border border-[rgba(88,169,116,0.55)] bg-[rgba(88,169,116,0.18)] py-1.5 text-xs font-bold text-[#7ae09c] hover:bg-[rgba(88,169,116,0.28)] cursor-pointer"
           >
-            <Handshake className="h-3.5 w-3.5" />
-            <span>{t('請求佔領（盟友撤退・我方正常攻打奪取）')}</span>
+            <Handshake className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {building.type === 'club_hall' && building.homeClubId === building.ownerClubId
+                ? t('請求佔領社團出生點大廳（佔領後該盟友將淘汰）')
+                : t('請求佔領（盟友撤退・我方正常攻打奪取）')}
+            </span>
           </button>
         )}
 
         {cedeEligibleAllies.length > 0 && (
           <div className="space-y-1.5">
-            {cedeEligibleAllies.map((ally, idx) => (
-              <button
-                key={ally.id}
-                id={idx === 0 ? 'btn-panel-cede-to-ally' : `btn-panel-cede-to-ally-${ally.id}`}
-                type="button"
-                onClick={() => onCedeBuildingToAlly(ally.id)}
-                className="flex w-full items-center justify-center gap-1.5 rounded border border-[rgba(119,183,209,0.55)] bg-[rgba(119,183,209,0.16)] px-2 py-1.5 text-xs font-bold text-[#9be0fa] hover:bg-[rgba(119,183,209,0.26)] cursor-pointer"
-              >
-                <Handshake className="h-3.5 w-3.5 shrink-0" />
-                <span
-                  className="h-2 w-2 rounded-full shrink-0"
-                  style={{ backgroundColor: ally.color }}
-                />
-                <span className="truncate">
-                  {cedeEligibleAllies.length === 1
-                    ? `${t('讓盟友佔領此建築物')}（${t(ally.name)}）`
-                    : `${t('讓盟友佔領此建築物')} → ${t(ally.name)}`}
-                </span>
-              </button>
-            ))}
+            {cedeEligibleAllies.map((ally, idx) => {
+              const isOwnSpawnHall =
+                building.type === 'club_hall' && building.homeClubId === building.ownerClubId
+              return (
+                <button
+                  key={ally.id}
+                  id={idx === 0 ? 'btn-panel-cede-to-ally' : `btn-panel-cede-to-ally-${ally.id}`}
+                  type="button"
+                  onClick={() => onCedeBuildingToAlly(ally.id)}
+                  className={`flex w-full items-center justify-center gap-1.5 rounded border px-2 py-1.5 text-xs font-bold cursor-pointer ${
+                    isOwnSpawnHall
+                      ? 'border-[rgba(220,101,79,0.65)] bg-[rgba(220,101,79,0.16)] text-[#f7a8a2] hover:bg-[rgba(220,101,79,0.26)]'
+                      : 'border-[rgba(119,183,209,0.55)] bg-[rgba(119,183,209,0.16)] text-[#9be0fa] hover:bg-[rgba(119,183,209,0.26)]'
+                  }`}
+                >
+                  <Handshake className="h-3.5 w-3.5 shrink-0" />
+                  <span
+                    className="h-2 w-2 rounded-full shrink-0"
+                    style={{ backgroundColor: ally.color }}
+                  />
+                  <span className="truncate">
+                    {isOwnSpawnHall
+                      ? `${t('讓盟友佔領此社團大廳')}（${t(ally.name)}・${t('佔領後淘汰')}）`
+                      : cedeEligibleAllies.length === 1
+                        ? `${t('讓盟友佔領此建築物')}（${t(ally.name)}）`
+                        : `${t('讓盟友佔領此建築物')} → ${t(ally.name)}`}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         )}
 

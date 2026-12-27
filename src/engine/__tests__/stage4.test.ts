@@ -2421,6 +2421,121 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
     expect(tier2Unit.status).not.toBe('moving')
     expect(tier2Unit.currentBuildingId).toBe(targetB)
   })
+
+  it('enforces unconditional home-hall elimination (even owning other buildings/halls), allows ceding Club Halls (including spawn hall) to Allies, preserves default Ally AI non-aggression, and supports multi-ally manual commands', () => {
+    const tiles = createDefaultMapTiles()
+    const clubs = generateClubsPreset('balanced', 20261227, 8)
+    const rules = createDefaultRules()
+
+    const allyAId = clubs[0].id
+    const allyBId = clubs[1].id
+    const thirdClubId = clubs[2].id
+
+    const engine = new SimulationEngine(clubs, tiles, rules, {
+      aiEnabled: false,
+      diplomacy: {
+        focusClubId: allyAId,
+        relations: {
+          [allyBId]: 'ally',
+          [thirdClubId]: 'neutral',
+        },
+      },
+    })
+
+    const hallAId = engine.clubs[allyAId].homeHallId
+    const hallBId = engine.clubs[allyBId].homeHallId
+    const hallCId = engine.clubs[thirdClubId].homeHallId
+
+    // Give Ally A multiple extra buildings + even another captured Club Hall (hallCId)!
+    const hallANeighbor0 = engine.graph.neighborsById[hallAId][0]
+    const hallANeighbor1 = engine.graph.neighborsById[hallAId][1] ?? hallANeighbor0
+    engine.buildings[hallANeighbor1].ownerClubId = allyAId
+    engine.clubs[allyAId].ownedBuildingIds.add(hallANeighbor1)
+    engine.buildings[hallCId].ownerClubId = allyAId
+    engine.clubs[allyAId].ownedBuildingIds.add(hallCId)
+    engine.clubs[thirdClubId].eliminated = true
+
+    // Give Ally B ownership of hallANeighbor0 (directly adjacent to Ally A's own spawn hallAId!)
+    engine.buildings[hallANeighbor0].ownerClubId = allyBId
+    engine.clubs[allyBId].ownedBuildingIds.add(hallANeighbor0)
+
+    // 1. Default Ally AI non-aggression: without explicit cede/yield, Ally B CANNOT move onto or siege Ally A's spawn hall!
+    const allyBUnits = Object.values(engine.units).filter((u) => u.clubId === allyBId)
+    for (const u of allyBUnits) {
+      u.currentBuildingId = hallANeighbor0
+      u.status = 'idle'
+    }
+    expect(engine.getLegalMoveTargetsForUnit(allyBUnits[0].id).has(hallAId)).toBe(false)
+    expect(
+      engine.dispatchCommand({
+        type: 'MOVE_UNIT',
+        unitId: allyBUnits[0].id,
+        targetBuildingId: hallAId,
+      }).ok,
+    ).toBe(false)
+
+    // 2. Multi-ally manual commands: Ally B can independently toggle Valhalla route AND cede its building to Ally A!
+    expect(
+      engine.dispatchCommand({
+        type: 'SET_VALHALLA_SHORTEST_ROUTE',
+        clubId: allyBId,
+        enabled: true,
+        mode: 'min_buildings',
+      }).ok,
+    ).toBe(true)
+    expect(engine.getValhallaRouteMode(allyBId)).toBe('min_buildings')
+    expect(engine.getValhallaRouteMode(allyAId)).toBeNull()
+
+    // Ally B can see Ally A as eligible to receive hallANeighbor0 (adjacent to Ally A's hallAId)
+    expect(engine.getAdjacentAllyClubsForCede(allyBId, hallANeighbor0).map((c) => c.id)).toContain(
+      allyAId,
+    )
+
+    // 3. Club Hall (including own spawn hall!) can now be ceded to an adjacent Ally via [讓盟友佔領此建築物]
+    const eligibleForHallA = engine.getAdjacentAllyClubsForCede(allyAId, hallAId)
+    expect(eligibleForHallA.map((c) => c.id)).toContain(allyBId)
+
+    // Put Ally A's units inside hallAId, then cede hallAId to Ally B (even during Safe Period!)
+    const allyAUnits = Object.values(engine.units).filter((u) => u.clubId === allyAId)
+    for (const u of allyAUnits) {
+      u.currentBuildingId = hallAId
+      u.status = 'idle'
+    }
+    const hallAHpBefore = engine.buildings[hallAId].hp
+    const cedeHallRes = engine.dispatchCommand({
+      type: 'CEDE_BUILDING_TO_ALLY',
+      ownerClubId: allyAId,
+      buildingId: hallAId,
+      targetAllyClubId: allyBId,
+    })
+    expect(cedeHallRes.ok).toBe(true)
+    expect(engine.buildings[hallAId].ownerClubId).toBe(allyAId)
+    expect(engine.buildings[hallAId].hp).toBe(hallAHpBefore)
+
+    // Ally B must immediately dispatch troops to attack the ceded spawn hall!
+    expect(
+      allyBUnits.some((u) => u.status === 'moving' && u.targetBuildingId === hallAId),
+    ).toBe(true)
+
+    // Place Ally B sieger at hallAId with low HP and step ticks until captured
+    const sieger = allyBUnits[0]
+    sieger.currentBuildingId = hallAId
+    sieger.status = 'idle'
+    sieger.targetBuildingId = null
+    sieger.siegeTimer = 0
+    engine.buildings[hallAId].hp = 1
+    engine.stepTicks(20)
+
+    // 4. Unconditional Home Hall Elimination:
+    // Even though Ally A owned extra building (hallANeighbor1) AND another Club Hall (hallCId),
+    // and was captured by an ALLY (Ally B), Ally A is IMMEDIATELY eliminated and loses all territory!
+    expect(engine.buildings[hallAId].ownerClubId).toBe(allyBId)
+    expect(engine.clubs[allyAId].eliminated).toBe(true)
+    expect(engine.clubs[allyAId].ownedBuildingIds.size).toBe(0)
+    expect(engine.buildings[hallCId].ownerClubId).toBeNull()
+    expect(engine.clubs[allyBId].eliminated).toBe(false)
+    expect(engine.buildings[hallBId].ownerClubId).toBe(allyBId)
+  })
 })
 
 

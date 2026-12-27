@@ -1451,7 +1451,6 @@ export class SimulationEngine {
     const building = this.buildings[buildingId]
     const requester = this.clubs[requesterClubId]
     if (!building || !requester || requester.eliminated) return false
-    if (building.type === 'club_hall') return false
     if (!building.ownerClubId || building.ownerClubId === requesterClubId) return false
     if (!areClubsAllied(requesterClubId, building.ownerClubId, this.diplomacy)) return false
     if (this.isYieldedToClub(buildingId, requesterClubId)) return false
@@ -1461,14 +1460,13 @@ export class SimulationEngine {
 
   /**
    * Returns all adjacent non-eliminated Allied clubs that may receive `buildingId`
-   * via [讓盟友佔領此建築物] (when `ownerClubId` owns `buildingId`, it's not a Club Hall,
-   * it is not already yielded away, and at least one neighboring building is owned by that Ally).
+   * via [讓盟友佔領此建築物] (including Club Halls and own spawn hall; once a club's spawn hall
+   * is captured by ANY club, that club is immediately eliminated).
    */
   getAdjacentAllyClubsForCede(ownerClubId: string, buildingId: string): ClubRuntimeState[] {
     const building = this.buildings[buildingId]
     const owner = this.clubs[ownerClubId]
     if (!building || !owner || owner.eliminated) return []
-    if (building.type === 'club_hall') return []
     if (building.ownerClubId !== ownerClubId) return []
     if (this.isYieldedFromClub(buildingId, ownerClubId)) return []
 
@@ -1599,17 +1597,21 @@ export class SimulationEngine {
     const club = this.clubs[unit.clubId]
     if (!club || club.eliminated) return false
     if (building.ownerClubId === club.id) return false
-    // Pre-10:00 Club Hall protection
+    const yieldedToMe = this.isYieldedToClub(building.id, club.id)
+    // Safe Period Club Hall protection (bypassed ONLY when explicitly yielded/ceded to this Ally)
     if (
       building.type === 'club_hall' &&
       building.ownerClubId !== null &&
-      !this.phase2Active
+      !this.phase2Active &&
+      !yieldedToMe
     ) {
       return false
     }
     if (!building.ownerClubId) return true
     if (!areClubsAllied(club.id, building.ownerClubId, this.diplomacy)) return true
-    if (this.isYieldedToClub(building.id, club.id)) return true
+    if (yieldedToMe) return true
+    // Default AI Allies NEVER siege an Ally's Club Hall unless explicitly yielded/ceded!
+    if (building.type === 'club_hall') return false
     if (this.isUnitInHomeBreakoutMode(unit)) return true
     return false
   }
@@ -1652,19 +1654,26 @@ export class SimulationEngine {
     for (const id of Array.from(raw)) {
       const b = this.buildings[id]
       if (!b) continue
-      // Pre-10:00 Club Hall protection
-      if (!this.phase2Active && b.type === 'club_hall' && b.ownerClubId && b.ownerClubId !== club.id) {
+      const yieldedToMe = this.isYieldedToClub(id, club.id)
+      // Safe Period Club Hall protection (bypassed ONLY when explicitly yielded/ceded to this Ally)
+      if (
+        !this.phase2Active &&
+        b.type === 'club_hall' &&
+        b.ownerClubId &&
+        b.ownerClubId !== club.id &&
+        !yieldedToMe
+      ) {
         raw.delete(id)
         continue
       }
       // Strict Ally Non-Aggression: Allies NEVER attack each other's buildings or Club Halls
-      // EXCEPT when explicitly yielded/ceded OR in Ally home-reconnection breakout mode!
+      // EXCEPT when explicitly yielded/ceded OR (for non-hall buildings) in Ally home-reconnection breakout mode!
       if (
-        !inBreakout &&
         b.ownerClubId &&
         b.ownerClubId !== club.id &&
         areClubsAllied(club.id, b.ownerClubId, this.diplomacy) &&
-        !this.isYieldedToClub(id, club.id)
+        !yieldedToMe &&
+        (!inBreakout || b.type === 'club_hall')
       ) {
         raw.delete(id)
       }
@@ -1797,25 +1806,27 @@ export class SimulationEngine {
         return { ok: false, reason: '已位於目標建築內' }
       }
 
+      const yieldedToMe = this.isYieldedToClub(targetB.id, club.id)
       if (
         !this.phase2Active &&
         targetB.type === 'club_hall' &&
         targetB.ownerClubId &&
-        targetB.ownerClubId !== club.id
+        targetB.ownerClubId !== club.id &&
+        !yieldedToMe
       ) {
         return { ok: false, reason: '安全期內不可攻擊其他社團大廳' }
       }
 
       const inBreakout = this.isUnitInHomeBreakoutMode(unit)
       if (
-        !inBreakout &&
         targetB.ownerClubId &&
         targetB.ownerClubId !== club.id &&
         areClubsAllied(club.id, targetB.ownerClubId, this.diplomacy) &&
-        !this.isYieldedToClub(targetB.id, club.id)
+        !yieldedToMe &&
+        (!inBreakout || targetB.type === 'club_hall')
       ) {
         if (targetB.type === 'club_hall') {
-          return { ok: false, reason: '預設禁止攻打盟友社團大廳' }
+          return { ok: false, reason: '預設禁止攻打盟友社團大廳（需由盟友讓出或請求佔領）' }
         }
         return {
           ok: false,
@@ -1958,7 +1969,7 @@ export class SimulationEngine {
   private findBestRearRetreatBuilding(club: ClubRuntimeState, fromBuildingId: string): string {
     const adjIds = this.graph.neighborsById[fromBuildingId] ?? []
     const hallB = this.buildings[club.homeHallId]
-    let retreatId = club.homeHallId
+    let retreatId = fromBuildingId === club.homeHallId ? '' : club.homeHallId
     let bestHallDist = Infinity
 
     for (const candidateId of adjIds) {
@@ -2050,9 +2061,6 @@ export class SimulationEngine {
     }
     if (!building.ownerClubId || building.ownerClubId === requesterClubId) {
       return { ok: false, reason: '該建築目前非盟友佔領' }
-    }
-    if (building.type === 'club_hall') {
-      return { ok: false, reason: '預設禁止攻打或請求讓出盟友社團大廳' }
     }
     if (!areClubsAllied(requesterClubId, building.ownerClubId, this.diplomacy)) {
       return { ok: false, reason: '該建築佔領方並非盟友' }
@@ -2152,9 +2160,6 @@ export class SimulationEngine {
     }
     if (!allyClub || allyClub.eliminated || allyClub.id === ownerClubId) {
       return { ok: false, reason: '目標盟友社團無效' }
-    }
-    if (building.type === 'club_hall') {
-      return { ok: false, reason: '不可讓出本社團的社團大廳' }
     }
     if (building.ownerClubId !== ownerClubId) {
       return { ok: false, reason: '該建築目前並非我方佔領' }
@@ -3348,9 +3353,12 @@ export class SimulationEngine {
       }
     }
 
+    const relTag = areClubsAllied(fallenClub.id, conqueror.id, this.diplomacy)
+      ? '（盟友接管）'
+      : ''
     this.pushEvent(
       'elimination',
-      `社團淘汰！「${conqueror.name}」攻破 ${hall.name}，「${fallenClub.name}」全軍撤離淘汰！`,
+      `社團淘汰！「${conqueror.name}」佔領社團出生點 ${hall.name}${relTag}，「${fallenClub.name}」全軍撤離淘汰！`,
       conqueror.color,
       hall.id,
     )
@@ -3501,10 +3509,15 @@ export class SimulationEngine {
   }
 
   /** Builds a compact snapshot for 60fps Canvas rendering (also supports highlighting spectated unit!) */
-  getRenderSnapshot(highlightUnitId?: string | null): BattleRenderSnapshot {
+  getRenderSnapshot(
+    highlightUnitId?: string | null,
+    perspectiveClubId?: string | null,
+  ): BattleRenderSnapshot {
     const focusUnitId = highlightUnitId ?? this.controlledUnitId
     const focusClubId =
-      this.diplomacy?.focusClubId ?? (focusUnitId ? this.units[focusUnitId]?.clubId ?? null : null)
+      perspectiveClubId ??
+      this.diplomacy?.focusClubId ??
+      (focusUnitId ? this.units[focusUnitId]?.clubId ?? null : null)
     const homeHallAlert = this.getFocusHallAlert(focusClubId)
     const buildingsOut: Record<string, BuildingVisualState> = {}
     const clubCountsByB: Record<string, Map<string, number>> = {}
@@ -3593,10 +3606,11 @@ export class SimulationEngine {
             hallClubTotalBasePower = hallClub.totalBasePower
             hallClubColor = hallClub.color
           }
-          if (this.diplomacy) {
-            hallRelationToFocus = getClubRelationToFocus(hallClubId, this.diplomacy)
-          } else if (focusClubId) {
-            hallRelationToFocus = hallClubId === focusClubId ? 'self' : 'neutral'
+          if (focusClubId && hallClubId === focusClubId) {
+            hallRelationToFocus = 'self'
+          } else if (this.diplomacy) {
+            const rel = getClubRelationToFocus(hallClubId, this.diplomacy)
+            hallRelationToFocus = rel === 'self' && focusClubId && hallClubId !== focusClubId ? 'ally' : rel
           } else {
             hallRelationToFocus = 'neutral'
           }

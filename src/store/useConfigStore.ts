@@ -27,6 +27,7 @@ import type {
   MemberRole,
   PowerDistributionPreset,
   PvpWinRateTier,
+  SimulationMode,
 } from '../engine'
 
 // Bumped to v3 so the fixed 西北區鐘樓4 (-3, -1) default map loads cleanly
@@ -36,6 +37,7 @@ interface ConfigStoreState {
   language: Language
   appMode: AppMode
   setupTargetMode: 'play' | 'spectate'
+  simulationMode: SimulationMode
   adminTab: AdminTab
   clubs: ClubConfig[]
   rules: GameRulesConfig
@@ -55,9 +57,12 @@ interface ConfigStoreState {
   setLanguage: (lang: Language) => void
   setAppMode: (mode: AppMode) => void
   setSetupTargetMode: (mode: 'play' | 'spectate') => void
+  setSimulationMode: (mode: SimulationMode) => void
   setAdminTab: (tab: AdminTab) => void
   setSelectedClubId: (clubId: string) => void
   setPlayerControlTarget: (clubId: string, memberId: string) => void
+  /** In Ally Coalition mode, switch primary POV club while keeping the previous primary club as an Ally */
+  setPrimaryCoalitionClub: (clubId: string, memberId: string) => void
 
   // Diplomacy & Attack Priority CRUD
   setClubDiplomacy: (clubId: string, relation: DiplomacyRelation) => void
@@ -138,6 +143,7 @@ export const useConfigStore = create<ConfigStoreState>()(
       language: 'zh-TW',
       appMode: 'home',
       setupTargetMode: 'spectate',
+      simulationMode: 'single',
       adminTab: 'clubs',
       clubs: initialClubs,
       rules: initialRules,
@@ -153,6 +159,7 @@ export const useConfigStore = create<ConfigStoreState>()(
       setLanguage: (language) => set({ language }),
       setAppMode: (appMode) => set({ appMode: appMode === 'play' ? 'spectate' : appMode }),
       setSetupTargetMode: () => set({ setupTargetMode: 'spectate' }),
+      setSimulationMode: (simulationMode) => set({ simulationMode }),
       setAdminTab: (adminTab) => set({ adminTab }),
       setSelectedClubId: (selectedClubId) => set({ selectedClubId }),
       setPlayerControlTarget: (playerControlClubId, playerControlMemberId) =>
@@ -167,6 +174,24 @@ export const useConfigStore = create<ConfigStoreState>()(
             attackPriorityClubIds: clubChanged
               ? []
               : state.attackPriorityClubIds.filter((id) => id !== playerControlClubId),
+          }
+        }),
+      setPrimaryCoalitionClub: (clubId, memberId) =>
+        set((state) => {
+          const prevId = state.playerControlClubId
+          const nextDip = { ...state.diplomacy }
+          if (prevId && prevId !== clubId) {
+            nextDip[prevId] = 'ally'
+          }
+          delete nextDip[clubId]
+          return {
+            playerControlClubId: clubId,
+            playerControlMemberId: memberId,
+            diplomacy: nextDip,
+            attackPriorityClubIds: state.attackPriorityClubIds.filter(
+              (id) => id !== clubId && id !== prevId,
+            ),
+            lastSavedAt: new Date().toISOString(),
           }
         }),
 

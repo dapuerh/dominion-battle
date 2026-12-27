@@ -398,23 +398,51 @@ function findBestBreakoutMoveTowardHomeHall(
 
   const atOwn = club.ownedBuildingIds.has(unit.currentBuildingId)
   if (!atOwn) {
+    const currYield = ctx.yieldedBuildings.get(currB.id)
+    const isYieldedToMe = Boolean(
+      currYield && currYield.toClubId === club.id && currB.ownerClubId === currYield.fromClubId,
+    )
     const isProtectedHall =
-      currB.type === 'club_hall' && currB.ownerClubId !== null && !ctx.phase2Active
-    if (!isProtectedHall) {
+      currB.type === 'club_hall' &&
+      currB.ownerClubId !== null &&
+      !ctx.phase2Active &&
+      !isYieldedToMe
+    const isNonYieldedAllyHall = Boolean(
+      currB.type === 'club_hall' &&
+        currB.ownerClubId &&
+        currB.ownerClubId !== club.id &&
+        areClubsAllied(club.id, currB.ownerClubId, ctx.diplomacy) &&
+        !isYieldedToMe,
+    )
+    if (!isProtectedHall && !isNonYieldedAllyHall) {
       return 'SIEGE_HERE'
     }
-    // Stuck on a pre-10:00 protected Club Hall -> step onto nearest non-protected neighbor toward homeHall
+    // Stuck on a protected or non-yielded Ally Club Hall -> step onto nearest non-protected neighbor toward homeHall
     const hallDistMap = ctx.clubHallDistById[club.id] ?? {}
     let bestNb: string | null = null
     let bestDist = Infinity
     for (const nb of ctx.graph.neighborsById[unit.currentBuildingId] ?? []) {
       const nbB = ctx.buildings[nb]
       if (!nbB) continue
+      const nbYield = ctx.yieldedBuildings.get(nbB.id)
+      const nbYieldedToMe = Boolean(
+        nbYield && nbYield.toClubId === club.id && nbB.ownerClubId === nbYield.fromClubId,
+      )
       if (
         !ctx.phase2Active &&
         nbB.type === 'club_hall' &&
         nbB.ownerClubId &&
-        nbB.ownerClubId !== club.id
+        nbB.ownerClubId !== club.id &&
+        !nbYieldedToMe
+      ) {
+        continue
+      }
+      if (
+        nbB.type === 'club_hall' &&
+        nbB.ownerClubId &&
+        nbB.ownerClubId !== club.id &&
+        areClubsAllied(club.id, nbB.ownerClubId, ctx.diplomacy) &&
+        !nbYieldedToMe
       ) {
         continue
       }
