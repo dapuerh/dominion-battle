@@ -64,6 +64,8 @@ export interface UnitRuntimeState {
   stamina: number
   feathers: number
   feathersUsed: number
+  /** Remaining cooldown in seconds before [羽毛] can be used again (3s per use) */
+  featherCooldownRemaining: number
   serums: number
   serumsUsed: number
   freeRespawnsUsed: number
@@ -413,6 +415,7 @@ export class SimulationEngine {
           stamina: this.rules.initialStamina,
           feathers: this.rules.initialFeathers,
           feathersUsed: 0,
+          featherCooldownRemaining: 0,
           serums: rm.serums,
           serumsUsed: 0,
           freeRespawnsUsed: 0,
@@ -1863,6 +1866,12 @@ export class SimulationEngine {
     if (cmd.type === 'USE_FEATHER') {
       if (unit.status !== 'moving') return { ok: false, reason: '僅於移動中可使用羽毛' }
       if (unit.feathers <= 0) return { ok: false, reason: '羽毛數量不足' }
+      if (unit.featherCooldownRemaining > 0) {
+        return {
+          ok: false,
+          reason: `羽毛冷卻中（剩餘 ${Math.ceil(unit.featherCooldownRemaining)} 秒）`,
+        }
+      }
 
       const res = applyFeatherToMove(
         unit.moveRemainingSeconds,
@@ -1876,6 +1885,7 @@ export class SimulationEngine {
 
       unit.feathers -= 1
       unit.feathersUsed += 1
+      unit.featherCooldownRemaining = 3
       club.totalFeathersUsed += 1
       unit.moveRemainingSeconds = res.nextRemainingSeconds
       return { ok: true }
@@ -2614,6 +2624,13 @@ export class SimulationEngine {
       const unit = this.units[uId]
       const club = this.clubs[unit.clubId]
       if (!club || club.eliminated) continue
+
+      if (unit.featherCooldownRemaining > 0) {
+        unit.featherCooldownRemaining = Math.max(
+          0,
+          Number((unit.featherCooldownRemaining - dt).toFixed(2)),
+        )
+      }
 
       if (unit.status === 'dead') {
         if (unit.respawnRemainingSeconds > 0) {

@@ -673,6 +673,7 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
       focusUnit &&
       focusUnit.status === 'moving' &&
       focusUnit.feathers > 0 &&
+      focusUnit.featherCooldownRemaining <= 0 &&
       focusUnit.moveRemainingSeconds >= rules.featherDisableUnderSeconds,
   )
   const featherDisabledReason = !focusUnit
@@ -681,9 +682,11 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
       ? t('僅行軍時可用')
       : focusUnit.feathers <= 0
         ? t('羽毛已耗盡')
-        : focusUnit.moveRemainingSeconds < rules.featherDisableUnderSeconds
-          ? t(`低於 ${rules.featherDisableUnderSeconds} 秒禁用`)
-          : ''
+        : focusUnit.featherCooldownRemaining > 0
+          ? t(`冷卻中（${Math.ceil(focusUnit.featherCooldownRemaining)}秒）`)
+          : focusUnit.moveRemainingSeconds < rules.featherDisableUnderSeconds
+            ? t(`低於 ${rules.featherDisableUnderSeconds} 秒禁用`)
+            : ''
 
   const canManualRespawn = Boolean(
     mode === 'play' &&
@@ -1854,7 +1857,9 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
                     >
                       <Feather className="h-3.5 w-3.5 mb-0.5" />
                       <span>
-                        {t('羽毛')} ({focusUnit.feathers})
+                        {focusUnit.featherCooldownRemaining > 0
+                          ? `${t('羽毛')} (${Math.ceil(focusUnit.featherCooldownRemaining)}s)`
+                          : `${t('羽毛')} (${focusUnit.feathers})`}
                       </span>
                     </button>
 

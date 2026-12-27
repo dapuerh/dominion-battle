@@ -268,4 +268,44 @@ describe('Stage 3 Real-Time Combat & Simulation Engine', () => {
     // With 0 free [重生] and 0 [血清], MANUAL_RESPAWN is rejected to prevent permadeath
     expect(engine.dispatchCommand({ type: 'MANUAL_RESPAWN', unitId }).ok).toBe(false)
   })
+
+  it('enforces a 3-second cooldown after each [羽毛] speed-up use', () => {
+    const tiles = createDefaultMapTiles()
+    const clubs = generateClubsPreset('balanced', 777, 10)
+    const rules = createDefaultRules()
+    const engine = new SimulationEngine(clubs, tiles, rules, { aiEnabled: false })
+
+    const clubId = engine.clubOrder[0]
+    const unitId = engine.unitOrder.find((id) => engine.units[id].clubId === clubId)!
+    const unit = engine.units[unitId]
+
+    // Put unit in a long move so feather can be used multiple times
+    unit.status = 'moving'
+    unit.moveTotalSeconds = 120
+    unit.moveRemainingSeconds = 120
+    unit.targetBuildingId = engine.buildingOrder.find((bId) => bId !== unit.currentBuildingId)!
+
+    const first = engine.dispatchCommand({ type: 'USE_FEATHER', unitId })
+    expect(first.ok).toBe(true)
+    expect(unit.featherCooldownRemaining).toBe(3)
+    expect(unit.feathersUsed).toBe(1)
+
+    // Immediate second use is blocked by 3s cooldown
+    const blocked0 = engine.dispatchCommand({ type: 'USE_FEATHER', unitId })
+    expect(blocked0.ok).toBe(false)
+    expect(blocked0.reason).toContain('冷卻')
+
+    // Still blocked after 2.5s
+    engine.stepTicks(Math.round(2.5 / SIM_TICK_SECONDS))
+    expect(unit.featherCooldownRemaining).toBeGreaterThan(0)
+    expect(engine.dispatchCommand({ type: 'USE_FEATHER', unitId }).ok).toBe(false)
+
+    // Succeeds once full 3.0s have elapsed
+    engine.stepTicks(Math.round(0.5 / SIM_TICK_SECONDS))
+    expect(unit.featherCooldownRemaining).toBe(0)
+    const second = engine.dispatchCommand({ type: 'USE_FEATHER', unitId })
+    expect(second.ok).toBe(true)
+    expect(unit.feathersUsed).toBe(2)
+    expect(unit.featherCooldownRemaining).toBe(3)
+  })
 })
