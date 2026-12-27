@@ -442,7 +442,7 @@ export class SimulationEngine {
 
     this.pushEvent(
       'system',
-      `戰局開始！20 組社團共 ${this.unitOrder.length} 名成員完成集結（默認進攻英靈殿與未佔領建築，前 10 分鐘社團大廳受保護）。`,
+      `戰局開始！20 組社團共 ${this.unitOrder.length} 名成員完成集結（默認進攻英靈殿與未佔領建築，安全期內社團大廳受保護）。`,
     )
   }
 
@@ -1800,7 +1800,7 @@ export class SimulationEngine {
         targetB.ownerClubId &&
         targetB.ownerClubId !== club.id
       ) {
-        return { ok: false, reason: '前 10 分鐘保護期內不可攻擊其他社團大廳' }
+        return { ok: false, reason: '安全期內不可攻擊其他社團大廳' }
       }
 
       const inBreakout = this.isUnitInHomeBreakoutMode(unit)
@@ -2599,7 +2599,7 @@ export class SimulationEngine {
       this.phase2Active = true
       this.pushEvent(
         'phase',
-        '第 10 分鐘轉折點！社團大廳解除保護，同時啟用「戰略部」50% 額外 +1 攻城傷害！',
+        '安全期結束，進入「混戰期」！社團大廳解除保護，同時啟用「戰略部」50% 額外 +1 攻城傷害！',
       )
     }
 
@@ -2711,7 +2711,10 @@ export class SimulationEngine {
     } else if (this.elapsedSeconds >= this.rules.matchDurationSeconds) {
       this.finished = true
       this.finishReason = 'time_up'
-      this.pushEvent('system', '20 分鐘倒數結束！領地爭奪戰正式進入結算。')
+      this.pushEvent(
+        'system',
+        `${Math.round(this.rules.matchDurationSeconds / 60)} 分鐘倒數結束！領地爭奪戰正式進入結算。`,
+      )
     }
   }
 

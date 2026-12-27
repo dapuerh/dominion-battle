@@ -59,6 +59,12 @@ const SPEED_OPTIONS = [1, 2, 5, 10] as const
 
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.ceil(sec))
+  if (s >= 3600) {
+    const h = Math.floor(s / 3600)
+    const m = Math.floor((s % 3600) / 60)
+    const r = s % 60
+    return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+  }
   const m = Math.floor(s / 60)
   const r = s % 60
   return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
@@ -839,8 +845,8 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
                     {engine?.finished
                       ? t('比賽已結束')
                       : engine?.phase2Active
-                        ? t('決戰期・大廳解鎖')
-                        : t('保護期・大廳不可攻打')}
+                        ? t('混戰期・大廳解鎖')
+                        : t('安全期・大廳不可攻打')}
                   </span>
                 </div>
                 <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-canvas)]">
@@ -997,7 +1003,7 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
             <button
               id="btn-fast-forward"
               type="button"
-              title={t('一鍵快轉至 20 分鐘結算以檢視平衡數據')}
+              title={t('一鍵快轉至結算以檢視平衡數據')}
               onClick={handleFastForwardToEnd}
               className="flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-gold)] cursor-pointer"
             >
@@ -1068,8 +1074,8 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
                   {engine?.finished
                     ? t('比賽已結束')
                     : engine?.phase2Active
-                      ? t('決戰期・大廳解鎖 & 戰略部+傷')
-                      : t('保護期・大廳不可攻打')}
+                      ? t('混戰期・大廳解鎖 & 戰略部+傷')
+                      : t('安全期・大廳不可攻打')}
                 </span>
               </div>
               <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-canvas)]">
@@ -1976,7 +1982,7 @@ export function BattleArena({ mode, onNotify, onPortraitCompactChange }: BattleA
                 {selectedBuildingVis.isProtectedHall ? (
                   <span className="inline-flex items-center gap-1 rounded bg-[rgba(90,180,230,0.16)] px-2 py-0.5 text-[10px] font-semibold text-[#6ec6e6]">
                     <Shield className="h-3 w-3" />
-                    {t('保護期')}
+                    {t('安全期')}
                   </span>
                 ) : selectedBuildingVis.hasActivePvp ? (
                   <span className="inline-flex items-center gap-1 rounded bg-[rgba(220,101,79,0.2)] px-2 py-0.5 text-[10px] font-semibold text-[#f3a39e]">

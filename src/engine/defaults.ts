@@ -23,14 +23,14 @@ export const DEFAULT_BUILDING_SPECS: Record<BuildingType, BuildingSpec> = {
     label: '社團大廳',
     hp: 150,
     points: 3,
-    description: '各社團復活點；前 10 分鐘受保護，HP 歸 0 立刻淘汰',
+    description: '各社團復活點；安全期內受保護，混戰期解鎖，HP 歸 0 立刻淘汰',
   },
   strategic: {
     type: 'strategic',
     label: '戰略部',
     hp: 120,
     points: 7,
-    description: '第 10 分鐘後：佔領方攻打建築時有 50% 機率額外 +1 傷害',
+    description: '混戰期解鎖後：佔領方攻打建築時有 50% 機率額外 +1 傷害',
   },
   fortress: {
     type: 'fortress',
@@ -55,6 +55,26 @@ export const DEFAULT_BUILDING_SPECS: Record<BuildingType, BuildingSpec> = {
   },
 }
 
+/** Match duration bounds & step (30m .. 3h in 10m steps; 安全期:混戰期 = 1:2) */
+export const MIN_MATCH_DURATION_SECONDS = 1800 // 30 分鐘
+export const MAX_MATCH_DURATION_SECONDS = 10800 // 3 小時（180 分鐘）
+export const MATCH_DURATION_STEP_SECONDS = 600 // 10 分鐘
+
+export function clampMatchDurationSeconds(totalSeconds: number): number {
+  const clamped = Math.min(
+    MAX_MATCH_DURATION_SECONDS,
+    Math.max(MIN_MATCH_DURATION_SECONDS, totalSeconds),
+  )
+  return (
+    Math.round(clamped / MATCH_DURATION_STEP_SECONDS) * MATCH_DURATION_STEP_SECONDS
+  )
+}
+
+/** Returns [安全期] duration in seconds using strict 1:2 ratio (1/3 of total time) */
+export function computeSafePeriodSeconds(totalSeconds: number): number {
+  return Math.round(totalSeconds / 3)
+}
+
 export const DEFAULT_PVP_WIN_RATE_TABLE: PvpWinRateTier[] = [
   { id: 'tier-0', minGapRatio: 0, maxGapRatio: 0.05, winChance: 0.5, label: '相同或 < 5%' },
   { id: 'tier-1', minGapRatio: 0.05, maxGapRatio: 0.1, winChance: 0.6, label: '5% ~ 10%（含 5%）' },
@@ -66,7 +86,7 @@ export const DEFAULT_PVP_WIN_RATE_TABLE: PvpWinRateTier[] = [
 
 export function createDefaultRules(): GameRulesConfig {
   return {
-    matchDurationSeconds: 1200,
+    matchDurationSeconds: 1800,
     phase2UnlockSeconds: 600,
     moveSecondsPerHex: 25,
 

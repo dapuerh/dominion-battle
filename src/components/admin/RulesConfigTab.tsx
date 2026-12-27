@@ -1,5 +1,12 @@
-import { Dices, RotateCcw } from 'lucide-react'
-import type { BuildingType } from '../../engine'
+import { Dices, Minus, Plus, RotateCcw } from 'lucide-react'
+import {
+  MATCH_DURATION_STEP_SECONDS,
+  MAX_MATCH_DURATION_SECONDS,
+  MIN_MATCH_DURATION_SECONDS,
+  clampMatchDurationSeconds,
+  computeSafePeriodSeconds,
+  type BuildingType,
+} from '../../engine'
 import { useConfigStore } from '../../store/useConfigStore'
 
 interface RulesConfigTabProps {
@@ -107,26 +114,97 @@ export function RulesConfigTab({ onNotify }: RulesConfigTabProps) {
             <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--accent-gold)] mb-2">
               賽制時長、移動與確定性種子
             </h3>
-            <NumberField
-              id="rule-match-duration"
-              label="比賽總時長"
-              hint="預設 1200 秒（20 分鐘）"
-              value={rules.matchDurationSeconds}
-              unit="秒"
-              min={60}
-              step={60}
-              onChange={(v) => updateRules({ matchDurationSeconds: Math.max(60, v) })}
-            />
-            <NumberField
-              id="rule-phase2-time"
-              label="大廳解除保護／戰略部啟用時間"
-              hint="預設第 600 秒（10:00 轉折點）"
-              value={rules.phase2UnlockSeconds}
-              unit="秒"
-              min={0}
-              step={30}
-              onChange={(v) => updateRules({ phase2UnlockSeconds: Math.max(0, v) })}
-            />
+            {(() => {
+              const totalSec = clampMatchDurationSeconds(rules.matchDurationSeconds)
+              const safeSec = computeSafePeriodSeconds(totalSec)
+              const meleeSec = totalSec - safeSec
+              const formatSpan = (sec: number): string => {
+                const mins = Math.floor(sec / 60)
+                const rem = sec % 60
+                if (mins >= 60) {
+                  const h = Math.floor(mins / 60)
+                  const m = mins % 60
+                  if (rem === 0) {
+                    return m === 0 ? `${h} 小時（${mins} 分鐘）` : `${h} 小時 ${m} 分鐘（${mins} 分鐘）`
+                  }
+                  return `${h} 小時 ${m} 分 ${rem} 秒`
+                }
+                return rem === 0 ? `${mins} 分鐘` : `${mins} 分 ${rem} 秒`
+              }
+              const applyTotal = (nextSec: number) => {
+                const clamped = clampMatchDurationSeconds(nextSec)
+                updateRules({
+                  matchDurationSeconds: clamped,
+                  phase2UnlockSeconds: computeSafePeriodSeconds(clamped),
+                })
+              }
+              return (
+                <div className="py-2.5 border-b border-[var(--border-subtle)] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-medium text-[var(--text-primary)]">
+                        比賽總時長
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                        預設 30 分鐘；每次加減 10 分鐘（最短 30 分鐘，最長 3 小時）
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        id="btn-duration-minus-10"
+                        type="button"
+                        disabled={totalSec <= MIN_MATCH_DURATION_SECONDS}
+                        onClick={() => applyTotal(totalSec - MATCH_DURATION_STEP_SECONDS)}
+                        className="flex items-center gap-1 rounded border border-[var(--border-default)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-gold)] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        <Minus className="h-3 w-3" />
+                        <span>10 分鐘</span>
+                      </button>
+                      <span
+                        id="rule-match-duration-display"
+                        className="min-w-[110px] rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-1 text-center font-num text-xs font-bold text-[var(--accent-gold)]"
+                      >
+                        {formatSpan(totalSec)}
+                      </span>
+                      <button
+                        id="btn-duration-plus-10"
+                        type="button"
+                        disabled={totalSec >= MAX_MATCH_DURATION_SECONDS}
+                        onClick={() => applyTotal(totalSec + MATCH_DURATION_STEP_SECONDS)}
+                        className="flex items-center gap-1 rounded border border-[var(--border-default)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-gold)] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3" />
+                        <span>10 分鐘</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Fixed 1:2 ratio breakdown for [安全期] and [混戰期] */}
+                  <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-[var(--text-muted)]">
+                        階段時間比例（固定 1 : 2）
+                      </span>
+                      <span className="font-num text-[var(--text-secondary)]">
+                        安全期 1/3 · 混戰期 2/3
+                      </span>
+                    </div>
+                    <div className="flex h-2 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+                      <div className="h-full w-1/3 bg-[#6ec6e6]" />
+                      <div className="h-full w-2/3 bg-[#dc654f]" />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span id="rule-safe-period-display" className="text-[#6ec6e6] font-medium">
+                        安全期：{formatSpan(safeSec)}（社團大廳受保護）
+                      </span>
+                      <span id="rule-melee-period-display" className="text-[#f3a39e] font-medium">
+                        混戰期：{formatSpan(meleeSec)}（解鎖社團大廳）
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )
+            })()}
             <NumberField
               id="rule-move-seconds"
               label="平地每格移動耗時"
@@ -347,7 +425,7 @@ export function RulesConfigTab({ onNotify }: RulesConfigTabProps) {
             />
             <NumberField
               id="rule-strategic-chance"
-              label="戰略部（10 分鐘後）額外 +1 傷機率"
+              label="戰略部（混戰期）額外 +1 傷機率"
               value={Math.round(rules.strategicBonusChance * 100)}
               unit="%"
               min={0}

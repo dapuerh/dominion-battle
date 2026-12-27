@@ -146,7 +146,7 @@ describe('Stage 3 Real-Time Combat & Simulation Engine', () => {
     expect(getBulwark().serumsUsed).toBe(1)
   })
 
-  it('reproduces 100% identical full 20-minute (800-unit) simulations with the same Seeded RNG', () => {
+  it('reproduces 100% identical full 30-minute (800-unit) simulations with the same Seeded RNG', () => {
     const tiles = createDefaultMapTiles()
     const clubs = generateClubsPreset('tiered', 20260401, 40) // 800 units!
     const rules = createDefaultRules()
@@ -184,7 +184,7 @@ describe('Stage 3 Real-Time Combat & Simulation Engine', () => {
       kills: simB.clubs[id].totalKills,
     }))
     expect(scoresA).toEqual(scoresB)
-  }, 15000)
+  }, 30000)
 
   it('enforces 5 free [重生] skills with 45s post-death wait, and instant [血清] revive without waiting 45s or consuming free charges', () => {
     const tiles = createDefaultMapTiles()

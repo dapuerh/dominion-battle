@@ -4,6 +4,8 @@ import {
   MAX_CLUBS,
   MAX_MEMBERS_PER_CLUB,
   SeededRng,
+  clampMatchDurationSeconds,
+  computeSafePeriodSeconds,
   createDefaultMapTiles,
   createDefaultRules,
   exportClubsToCsv,
@@ -118,8 +120,13 @@ describe('Stage 1 Core Engine', () => {
 
   it('matches default game rules strictly to specification', () => {
     const r = createDefaultRules()
-    expect(r.matchDurationSeconds).toBe(1200)
+    expect(r.matchDurationSeconds).toBe(1800)
     expect(r.phase2UnlockSeconds).toBe(600)
+    expect(clampMatchDurationSeconds(1200)).toBe(1800)
+    expect(clampMatchDurationSeconds(12000)).toBe(10800)
+    expect(computeSafePeriodSeconds(1800)).toBe(600)
+    expect(computeSafePeriodSeconds(2400)).toBe(800)
+    expect(computeSafePeriodSeconds(10800)).toBe(3600)
     expect(r.moveSecondsPerHex).toBe(25)
     expect(r.initialFeathers).toBe(300)
     expect(r.featherNormalReduction).toBe(0.5)
