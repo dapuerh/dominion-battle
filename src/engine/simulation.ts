@@ -137,6 +137,8 @@ export interface ClubRuntimeState {
   color: string
   rank: number
   totalBasePower: number
+  /** Combined basePower of the club's top 10 members (used for Ally auto-corridor yield priority) */
+  top10BasePower: number
   homeHallId: string
   score: number
   eliminated: boolean
@@ -373,12 +375,16 @@ export class SimulationEngine {
     for (const rc of rankedClubs) {
       const assignment = this.matchmaking.assignmentByClubId[rc.club.id]
       const homeHallId = assignment?.hall.buildingId ?? ''
+      const top10BasePower = rc.rankedMembers
+        .slice(0, 10)
+        .reduce((sum, rm) => sum + Math.max(0, rm.member.basePower), 0)
       const clubState: ClubRuntimeState = {
         id: rc.club.id,
         name: rc.club.name,
         color: rc.club.color,
         rank: rc.rank,
         totalBasePower: rc.totalPower,
+        top10BasePower,
         homeHallId,
         score: 0,
         eliminated: false,
@@ -2240,6 +2246,301 @@ export class SimulationEngine {
   }
 
   /**
+   * Unweighted building-graph BFS from `startIds` (dist 0) to any building in `targetIds`.
+   * Returns `{ dist, firstStepId, targetId }` where `firstStepId` is the first step outside `startIds`.
+   */
+  private bfsFromSetToTargets(
+    startIds: ReadonlySet<string>,
+    targetIds: ReadonlySet<string>,
+    canTraverseIntermediate: (buildingId: string) => boolean,
+  ): { dist: number; firstStepId: string; targetId: string } | null {
+    if (startIds.size === 0 || targetIds.size === 0) return null
+    for (const sId of startIds) {
+      if (targetIds.has(sId)) {
+        return { dist: 0, firstStepId: sId, targetId: sId }
+      }
+    }
+
+    const visited = new Set<string>(startIds)
+    const queue: { id: string; dist: number; firstStepId: string }[] = []
+
+    for (const sId of startIds) {
+      for (const nb of this.graph.neighborsById[sId] ?? []) {
+        if (visited.has(nb)) continue
+        if (targetIds.has(nb)) {
+          return { dist: 1, firstStepId: nb, targetId: nb }
+        }
+        if (!canTraverseIntermediate(nb)) continue
+        visited.add(nb)
+        queue.push({ id: nb, dist: 1, firstStepId: nb })
+      }
+    }
+
+    let head = 0
+    while (head < queue.length) {
+      const curr = queue[head++]
+      for (const nb of this.graph.neighborsById[curr.id] ?? []) {
+        if (visited.has(nb)) continue
+        if (targetIds.has(nb)) {
+          return { dist: curr.dist + 1, firstStepId: curr.firstStepId, targetId: nb }
+        }
+        if (!canTraverseIntermediate(nb)) continue
+        visited.add(nb)
+        queue.push({ id: nb, dist: curr.dist + 1, firstStepId: curr.firstStepId })
+      }
+    }
+    return null
+  }
+
+  private hasActiveDefenseOrderOnBuilding(clubId: string, buildingId: string): boolean {
+    for (const [uId, order] of this.unitTacticalOrders.entries()) {
+      if (order.kind === 'defense' && order.targetBuildingId === buildingId) {
+        if (this.units[uId]?.clubId === clubId) return true
+      }
+    }
+    return false
+  }
+
+  /**
+   * Checks whether a weaker Allied club (strictly lower top-10 combined basePower) owns a non-hall
+   * building directly bordering `strongClubId`'s connected territory that blocks:
+   *  1) the road to Valhalla (`前往英靈殿的路`), OR
+   *  2) a road needed to open access to attack Neutral / Hostile clubs (`前往中立/敵對社團攻擊的路`).
+   */
+  findAutoAllyCorridorYieldForClub(
+    strongClubId: string,
+  ): { buildingId: string; fromClubId: string; reasonLabel: string } | null {
+    const strongClub = this.clubs[strongClubId]
+    if (!strongClub || strongClub.eliminated) return null
+
+    const connectedStrong = this.getConnectedOwnedBuildingsFromHall(strongClubId)
+    if (connectedStrong.size === 0) return null
+
+    const isWeakerAllyCorridorBuilding = (bId: string): boolean => {
+      const b = this.buildings[bId]
+      if (!b || !b.ownerClubId || b.ownerClubId === strongClubId) return false
+      if (b.type === 'club_hall' || b.type === 'valhalla') return false
+      const owner = this.clubs[b.ownerClubId]
+      if (!owner || owner.eliminated) return false
+      if (!areClubsAllied(strongClubId, owner.id, this.diplomacy)) return false
+      return strongClub.top10BasePower > owner.top10BasePower
+    }
+
+    const canTraverseNoAllies = (bId: string): boolean => {
+      const b = this.buildings[bId]
+      if (!b) return false
+      if (b.type === 'club_hall' && b.ownerClubId !== strongClubId) return false
+      if (b.id === this.valhallaId && b.ownerClubId !== strongClubId) return false
+      if (b.ownerClubId && b.ownerClubId !== strongClubId) {
+        if (areClubsAllied(strongClubId, b.ownerClubId, this.diplomacy)) {
+          return this.isYieldedToClub(bId, strongClubId)
+        }
+      }
+      return true
+    }
+
+    const canTraverseWithWeakerAllies = (bId: string): boolean => {
+      if (canTraverseNoAllies(bId)) return true
+      return isWeakerAllyCorridorBuilding(bId)
+    }
+
+    const checkCorridor = (
+      targetIds: ReadonlySet<string>,
+      reasonLabel: string,
+    ): { buildingId: string; fromClubId: string; reasonLabel: string } | null => {
+      if (targetIds.size === 0) return null
+      const noAlly = this.bfsFromSetToTargets(connectedStrong, targetIds, canTraverseNoAllies)
+      const withWeak = this.bfsFromSetToTargets(
+        connectedStrong,
+        targetIds,
+        canTraverseWithWeakerAllies,
+      )
+      if (!withWeak) return null
+      const distNoAlly = noAlly ? noAlly.dist : Infinity
+      // Only yield when traversing through a weaker Ally is strictly shorter (or the only path)
+      if (withWeak.dist >= distNoAlly) return null
+
+      const stepId = withWeak.firstStepId
+      if (!isWeakerAllyCorridorBuilding(stepId)) return null
+      if (this.yieldedBuildings.has(stepId)) return null
+
+      const weakClubId = this.buildings[stepId]?.ownerClubId
+      if (!weakClubId) return null
+
+      // Respect explicit manual defense orders placed on this building
+      if (this.hasActiveDefenseOrderOnBuilding(weakClubId, stepId)) return null
+
+      // Yield at most 1 active corridor building at a time per (weakClub -> strongClub) pair
+      for (const order of this.yieldedBuildings.values()) {
+        if (order.fromClubId === weakClubId && order.toClubId === strongClubId) {
+          return null
+        }
+      }
+
+      return { buildingId: stepId, fromClubId: weakClubId, reasonLabel }
+    }
+
+    // Corridor 1: Road to Valhalla (when Valhalla is not already held by self or an Ally)
+    const valhallaB = this.buildings[this.valhallaId]
+    if (
+      valhallaB &&
+      (!valhallaB.ownerClubId || !areClubsAllied(strongClubId, valhallaB.ownerClubId, this.diplomacy))
+    ) {
+      const valhallaHit = checkCorridor(new Set([this.valhallaId]), '英靈殿')
+      if (valhallaHit) return valhallaHit
+    }
+
+    // Corridor 2a: Road to active tactical attack order target (Neutral / Hostile)
+    const attackOrderTargets = new Set<string>()
+    for (const [uId, order] of this.unitTacticalOrders.entries()) {
+      if (order.kind !== 'attack') continue
+      if (this.units[uId]?.clubId !== strongClubId) continue
+      const tb = this.buildings[order.targetBuildingId]
+      if (
+        tb &&
+        tb.ownerClubId &&
+        !areClubsAllied(strongClubId, tb.ownerClubId, this.diplomacy)
+      ) {
+        attackOrderTargets.add(tb.id)
+      }
+    }
+    if (attackOrderTargets.size > 0) {
+      const hit = checkCorridor(attackOrderTargets, '中立／敵對目標')
+      if (hit) return hit
+    }
+
+    // Corridor 2b: Road to active priority Neutral/Hostile club (for focus club)
+    if (this.diplomacy?.focusClubId === strongClubId) {
+      const prioClubId = this.getActivePriorityTargetClubId()
+      if (prioClubId) {
+        const prioClub = this.clubs[prioClubId]
+        if (prioClub && !prioClub.eliminated && !areClubsAllied(strongClubId, prioClubId, this.diplomacy)) {
+          const prioTargets = new Set<string>()
+          for (const bId of prioClub.ownedBuildingIds) {
+            const b = this.buildings[bId]
+            if (!b) continue
+            if (!this.phase2Active && b.type === 'club_hall') continue
+            prioTargets.add(bId)
+          }
+          if (prioTargets.size === 0 && prioClub.homeHallId && this.buildings[prioClub.homeHallId]?.ownerClubId === prioClubId) {
+            prioTargets.add(prioClub.homeHallId)
+          }
+          const hit = checkCorridor(prioTargets, `進攻「${prioClub.name}」`)
+          if (hit) return hit
+        }
+      }
+    }
+
+    // Corridor 2c: Road needed to open access to Neutral / Hostile clubs in general
+    const enemyNonHallTargets = new Set<string>()
+    const enemyHallTargets = new Set<string>()
+    for (const bId of this.buildingOrder) {
+      const b = this.buildings[bId]
+      if (!b || !b.ownerClubId || b.ownerClubId === strongClubId) continue
+      if (areClubsAllied(strongClubId, b.ownerClubId, this.diplomacy)) continue
+      if (b.type === 'club_hall') {
+        enemyHallTargets.add(bId)
+      } else {
+        enemyNonHallTargets.add(bId)
+      }
+    }
+    const enemyTargets =
+      enemyNonHallTargets.size > 0
+        ? new Set<string>([
+            ...enemyNonHallTargets,
+            ...(this.phase2Active ? enemyHallTargets : []),
+          ])
+        : enemyHallTargets
+    const enemyHit = checkCorridor(enemyTargets, '中立／敵對社團')
+    if (enemyHit) return enemyHit
+
+    return null
+  }
+
+  /**
+   * Evaluates all active clubs (highest top-10 combined basePower first) and automatically triggers
+   * Ally corridor yielding from weaker Allies (lower top-10 combined basePower) to stronger Allies
+   * ONLY along roads to Valhalla or roads needed to reach Neutral/Hostile clubs.
+   */
+  evaluateAutoAllyCorridorYields(): number {
+    if (!this.diplomacy?.focusClubId) return 0
+
+    const sortedStrongFirst = this.clubOrder
+      .map((id) => this.clubs[id])
+      .filter((c) => c && !c.eliminated)
+      .sort((a, b) => b.top10BasePower - a.top10BasePower || a.rank - b.rank)
+
+    let yieldedCount = 0
+    for (const strongClub of sortedStrongFirst) {
+      const candidate = this.findAutoAllyCorridorYieldForClub(strongClub.id)
+      if (!candidate) continue
+
+      const weakClub = this.clubs[candidate.fromClubId]
+      const building = this.buildings[candidate.buildingId]
+      if (!weakClub || !building) continue
+
+      const retreatId = this.findBestRearRetreatBuilding(weakClub, building.id)
+      const evacuatedCount = this.evacuateClubFromBuilding(weakClub, building.id, retreatId, false)
+
+      this.yieldedBuildings.set(building.id, {
+        buildingId: building.id,
+        fromClubId: weakClub.id,
+        toClubId: strongClub.id,
+      })
+
+      // Dispatch nearby idle AI units of the stronger Ally to take the yielded corridor building
+      const eligibleStrongAi = this.unitOrder
+        .map((id) => this.units[id])
+        .filter(
+          (u) =>
+            u.clubId === strongClub.id &&
+            u.id !== this.controlledUnitId &&
+            u.status === 'idle' &&
+            strongClub.ownedBuildingIds.has(u.currentBuildingId),
+        )
+        .sort((a, b) => {
+          const ba = this.buildings[a.currentBuildingId]
+          const bb = this.buildings[b.currentBuildingId]
+          const da = ba
+            ? Math.max(
+                Math.abs(ba.q - building.q),
+                Math.abs(ba.r - building.r),
+                Math.abs(-ba.q - ba.r - (-building.q - building.r)),
+              )
+            : 999
+          const db = bb
+            ? Math.max(
+                Math.abs(bb.q - building.q),
+                Math.abs(bb.r - building.r),
+                Math.abs(-bb.q - bb.r - (-building.q - building.r)),
+              )
+            : 999
+          return da - db
+        })
+
+      let dispatchedCount = 0
+      for (const u of eligibleStrongAi) {
+        if (dispatchedCount >= 6) break
+        const res = this.dispatchCommand({
+          type: 'MOVE_UNIT',
+          unitId: u.id,
+          targetBuildingId: building.id,
+        })
+        if (res.ok) dispatchedCount++
+      }
+
+      this.pushEvent(
+        'diplomacy',
+        `[盟友自動讓路] 「${weakClub.name}」自動讓出 ${building.name} 予前10戰力較高盟友「${strongClub.name}」開路前往${candidate.reasonLabel}${evacuatedCount > 0 ? `（${evacuatedCount} 名成員撤離）` : ''}${dispatchedCount > 0 ? `，高戰盟友已派出 ${dispatchedCount} 名部隊正常攻打接管` : ''}。`,
+        strongClub.color,
+        building.id,
+      )
+      yieldedCount++
+    }
+    return yieldedCount
+  }
+
+  /**
    * Immediately attempts to start marching an idle/off-target AI unit according to its assigned tactical order.
    */
   private tryImmediateDispatchForOrder(
@@ -2677,6 +2978,9 @@ export class SimulationEngine {
     }
 
     if (this.aiEnabled) {
+      if (this.tickCount % 10 === 0) {
+        this.evaluateAutoAllyCorridorYields()
+      }
       this.runAiSlice(unitsByBuilding, inboundUnitsByBuilding)
     }
 

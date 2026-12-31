@@ -2536,6 +2536,179 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
     expect(engine.clubs[allyBId].eliminated).toBe(false)
     expect(engine.buildings[hallBId].ownerClubId).toBe(allyBId)
   })
+
+  it('auto-yields blocking buildings from weaker Ally (lower top-10 combined basePower) to stronger Ally ONLY along Valhalla road or road to attack Neutral/Hostile clubs', () => {
+    const tiles = createDefaultMapTiles()
+    const baseClubs = generateClubsPreset('balanced', 20261230, 15)
+    const rules = createDefaultRules()
+
+    // Make Club A have strictly HIGHER top-10 combined basePower than Club B,
+    // even if Club B has slightly higher remaining-5 members!
+    const strongAllyId = baseClubs[0].id
+    const weakAllyId = baseClubs[1].id
+    const enemyClubId = baseClubs[2].id
+    const clubs = baseClubs.map((c) => {
+      if (c.id === strongAllyId) {
+        return {
+          ...c,
+          members: c.members.map((m, idx) => ({
+            ...m,
+            basePower: idx < 10 ? 50000 : 100, // top-10 = 500,000; total = 500,500
+          })),
+        }
+      }
+      if (c.id === weakAllyId) {
+        return {
+          ...c,
+          members: c.members.map((m, idx) => ({
+            ...m,
+            basePower: idx < 10 ? 35000 : 34000, // top-10 = 350,000 (< 500,000), total = 520,000 (> 500,500)!
+          })),
+        }
+      }
+      return c
+    })
+
+    // --- Scenario A: Road to Valhalla ---
+    const engineA = new SimulationEngine(clubs, tiles, rules, {
+      aiEnabled: false,
+      diplomacy: {
+        focusClubId: strongAllyId,
+        relations: {
+          [weakAllyId]: 'ally',
+          [enemyClubId]: 'hostile',
+        },
+      },
+    })
+
+    expect(engineA.clubs[strongAllyId].top10BasePower).toBe(500000)
+    expect(engineA.clubs[weakAllyId].top10BasePower).toBe(350000)
+    expect(engineA.clubs[weakAllyId].totalBasePower).toBeGreaterThan(
+      engineA.clubs[strongAllyId].totalBasePower,
+    )
+
+    // Find the shortest path from strongAlly's homeHallId to Valhalla
+    const strongHallId = engineA.clubs[strongAllyId].homeHallId
+    const valhallaRoute = findBuildingGraphRoute(engineA.graph, strongHallId, engineA.valhallaId)
+    expect(valhallaRoute.length).toBeGreaterThanOrEqual(3)
+
+    // Put weakAlly on ALL immediate neighbors of strongHallId so strongAlly's road to Valhalla is blocked by weakAlly!
+    const strongHallNeighbors = engineA.graph.neighborsById[strongHallId] ?? []
+    expect(strongHallNeighbors.length).toBeGreaterThanOrEqual(1)
+    for (const nbId of strongHallNeighbors) {
+      if (engineA.buildings[nbId].type === 'club_hall') continue
+      engineA.buildings[nbId].ownerClubId = weakAllyId
+      engineA.clubs[weakAllyId].ownedBuildingIds.add(nbId)
+    }
+    const blockingStep = valhallaRoute[1]
+    expect(engineA.buildings[blockingStep].ownerClubId).toBe(weakAllyId)
+
+    // Station weakAlly units inside blockingStep and strongAlly units at strongHallId
+    const weakUnitsA = Object.values(engineA.units).filter((u) => u.clubId === weakAllyId)
+    for (const u of weakUnitsA) {
+      u.currentBuildingId = blockingStep
+      u.status = 'idle'
+    }
+    const strongUnitsA = Object.values(engineA.units).filter((u) => u.clubId === strongAllyId)
+    for (const u of strongUnitsA) {
+      u.currentBuildingId = strongHallId
+      u.status = 'idle'
+    }
+
+    // Stronger top-10 ally NEVER auto-yields to weaker top-10 ally!
+    expect(engineA.findAutoAllyCorridorYieldForClub(weakAllyId)).toBeNull()
+
+    // Weaker top-10 ally automatically yields the Valhalla-corridor building to stronger top-10 ally!
+    const candidateValhalla = engineA.findAutoAllyCorridorYieldForClub(strongAllyId)
+    expect(candidateValhalla).not.toBeNull()
+    expect(candidateValhalla!.fromClubId).toBe(weakAllyId)
+    expect(candidateValhalla!.reasonLabel).toBe('英靈殿')
+
+    const yieldedNow = engineA.evaluateAutoAllyCorridorYields()
+    expect(yieldedNow).toBeGreaterThanOrEqual(1)
+    const yieldedOrder = engineA.getYieldedBuildingOrder(candidateValhalla!.buildingId)
+    expect(yieldedOrder).toEqual({
+      buildingId: candidateValhalla!.buildingId,
+      fromClubId: weakAllyId,
+      toClubId: strongAllyId,
+    })
+    // Ownership & HP remain intact while stronger Ally dispatches troops to capture it
+    expect(engineA.buildings[candidateValhalla!.buildingId].ownerClubId).toBe(weakAllyId)
+    expect(
+      strongUnitsA.some(
+        (u) => u.status === 'moving' && u.targetBuildingId === candidateValhalla!.buildingId,
+      ),
+    ).toBe(true)
+
+    // --- Scenario B: Road needed to open access to Neutral/Hostile club (Valhalla already Ally-owned) ---
+    const engineB = new SimulationEngine(clubs, tiles, rules, {
+      aiEnabled: false,
+      diplomacy: {
+        focusClubId: strongAllyId,
+        relations: {
+          [weakAllyId]: 'ally',
+          [enemyClubId]: 'hostile',
+        },
+      },
+    })
+    // Give Valhalla to weakAlly so Corridor 1 (Valhalla) is NOT active!
+    engineB.buildings[engineB.valhallaId].ownerClubId = weakAllyId
+    engineB.clubs[weakAllyId].ownedBuildingIds.add(engineB.valhallaId)
+
+    // Surround strongAlly's homeHallId with weakAlly buildings, and put enemyClub right outside one of them!
+    const strongHallB = engineB.clubs[strongAllyId].homeHallId
+    const nbsB = (engineB.graph.neighborsById[strongHallB] ?? []).filter(
+      (id) => engineB.buildings[id].type !== 'club_hall',
+    )
+    for (const nbId of nbsB) {
+      engineB.buildings[nbId].ownerClubId = weakAllyId
+      engineB.clubs[weakAllyId].ownedBuildingIds.add(nbId)
+    }
+    const bridgeId = nbsB[0]
+    const beyondBridge = (engineB.graph.neighborsById[bridgeId] ?? []).find(
+      (id) =>
+        id !== strongHallB &&
+        !nbsB.includes(id) &&
+        engineB.buildings[id].type !== 'club_hall' &&
+        id !== engineB.valhallaId,
+    )!
+    engineB.buildings[beyondBridge].ownerClubId = enemyClubId
+    engineB.clubs[enemyClubId].ownedBuildingIds.add(beyondBridge)
+
+    // Corridor 2 triggers: weakAlly yields bridgeId so strongAlly can open a road to attack enemyClub!
+    const candidateEnemy = engineB.findAutoAllyCorridorYieldForClub(strongAllyId)
+    expect(candidateEnemy).not.toBeNull()
+    expect(candidateEnemy!.fromClubId).toBe(weakAllyId)
+    expect(nbsB).toContain(candidateEnemy!.buildingId)
+    expect(engineB.buildings[candidateEnemy!.buildingId].type).not.toBe('club_hall')
+
+    // --- Scenario C: Non-corridor side building & Club Hall are NEVER auto-yielded ---
+    const engineC = new SimulationEngine(clubs, tiles, rules, {
+      aiEnabled: false,
+      diplomacy: {
+        focusClubId: strongAllyId,
+        relations: {
+          [weakAllyId]: 'ally',
+          [enemyClubId]: 'hostile',
+        },
+      },
+    })
+    // Give strongAlly Valhalla AND a direct enemy neighbor so no corridor is blocked
+    engineC.buildings[engineC.valhallaId].ownerClubId = strongAllyId
+    engineC.clubs[strongAllyId].ownedBuildingIds.add(engineC.valhallaId)
+    const strongHallC = engineC.clubs[strongAllyId].homeHallId
+    const cNbs = (engineC.graph.neighborsById[strongHallC] ?? []).filter(
+      (id) => engineC.buildings[id].type !== 'club_hall',
+    )
+    engineC.buildings[cNbs[0]].ownerClubId = enemyClubId
+    engineC.clubs[enemyClubId].ownedBuildingIds.add(cNbs[0])
+    if (cNbs[1]) {
+      engineC.buildings[cNbs[1]].ownerClubId = weakAllyId
+      engineC.clubs[weakAllyId].ownedBuildingIds.add(cNbs[1])
+    }
+    // Since strongAlly already owns Valhalla AND directly borders enemyClub, weakAlly's side building is NOT auto-yielded!
+    expect(engineC.findAutoAllyCorridorYieldForClub(strongAllyId)).toBeNull()
+  })
 })
 
 
