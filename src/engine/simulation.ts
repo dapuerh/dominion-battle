@@ -137,8 +137,8 @@ export interface ClubRuntimeState {
   color: string
   rank: number
   totalBasePower: number
-  /** Combined basePower of the club's top 10 members (used for Ally auto-corridor yield priority) */
-  top10BasePower: number
+  /** Combined basePower of the club's top 5 members (used for Ally auto-corridor yield priority) */
+  top5BasePower: number
   homeHallId: string
   score: number
   eliminated: boolean
@@ -375,8 +375,8 @@ export class SimulationEngine {
     for (const rc of rankedClubs) {
       const assignment = this.matchmaking.assignmentByClubId[rc.club.id]
       const homeHallId = assignment?.hall.buildingId ?? ''
-      const top10BasePower = rc.rankedMembers
-        .slice(0, 10)
+      const top5BasePower = rc.rankedMembers
+        .slice(0, 5)
         .reduce((sum, rm) => sum + Math.max(0, rm.member.basePower), 0)
       const clubState: ClubRuntimeState = {
         id: rc.club.id,
@@ -384,7 +384,7 @@ export class SimulationEngine {
         color: rc.club.color,
         rank: rc.rank,
         totalBasePower: rc.totalPower,
-        top10BasePower,
+        top5BasePower,
         homeHallId,
         score: 0,
         eliminated: false,
@@ -2302,7 +2302,7 @@ export class SimulationEngine {
   }
 
   /**
-   * Checks whether a weaker Allied club (strictly lower top-10 combined basePower) owns a non-hall
+   * Checks whether a weaker Allied club (strictly lower top-5 combined basePower) owns a non-hall
    * building directly bordering `strongClubId`'s connected territory that blocks:
    *  1) the road to Valhalla (`前往英靈殿的路`), OR
    *  2) a road needed to open access to attack Neutral / Hostile clubs (`前往中立/敵對社團攻擊的路`).
@@ -2323,7 +2323,7 @@ export class SimulationEngine {
       const owner = this.clubs[b.ownerClubId]
       if (!owner || owner.eliminated) return false
       if (!areClubsAllied(strongClubId, owner.id, this.diplomacy)) return false
-      return strongClub.top10BasePower > owner.top10BasePower
+      return strongClub.top5BasePower > owner.top5BasePower
     }
 
     const canTraverseNoAllies = (bId: string): boolean => {
@@ -2458,8 +2458,8 @@ export class SimulationEngine {
   }
 
   /**
-   * Evaluates all active clubs (highest top-10 combined basePower first) and automatically triggers
-   * Ally corridor yielding from weaker Allies (lower top-10 combined basePower) to stronger Allies
+   * Evaluates all active clubs (highest top-5 combined basePower first) and automatically triggers
+   * Ally corridor yielding from weaker Allies (lower top-5 combined basePower) to stronger Allies
    * ONLY along roads to Valhalla or roads needed to reach Neutral/Hostile clubs.
    */
   evaluateAutoAllyCorridorYields(): number {
@@ -2468,7 +2468,7 @@ export class SimulationEngine {
     const sortedStrongFirst = this.clubOrder
       .map((id) => this.clubs[id])
       .filter((c) => c && !c.eliminated)
-      .sort((a, b) => b.top10BasePower - a.top10BasePower || a.rank - b.rank)
+      .sort((a, b) => b.top5BasePower - a.top5BasePower || a.rank - b.rank)
 
     let yieldedCount = 0
     for (const strongClub of sortedStrongFirst) {
@@ -2531,7 +2531,7 @@ export class SimulationEngine {
 
       this.pushEvent(
         'diplomacy',
-        `[盟友自動讓路] 「${weakClub.name}」自動讓出 ${building.name} 予前10戰力較高盟友「${strongClub.name}」開路前往${candidate.reasonLabel}${evacuatedCount > 0 ? `（${evacuatedCount} 名成員撤離）` : ''}${dispatchedCount > 0 ? `，高戰盟友已派出 ${dispatchedCount} 名部隊正常攻打接管` : ''}。`,
+        `[盟友自動讓路] 「${weakClub.name}」自動讓出 ${building.name} 予前5戰力較高盟友「${strongClub.name}」開路前往${candidate.reasonLabel}${evacuatedCount > 0 ? `（${evacuatedCount} 名成員撤離）` : ''}${dispatchedCount > 0 ? `，高戰盟友已派出 ${dispatchedCount} 名部隊正常攻打接管` : ''}。`,
         strongClub.color,
         building.id,
       )

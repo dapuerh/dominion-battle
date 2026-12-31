@@ -2537,13 +2537,13 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
     expect(engine.buildings[hallBId].ownerClubId).toBe(allyBId)
   })
 
-  it('auto-yields blocking buildings from weaker Ally (lower top-10 combined basePower) to stronger Ally ONLY along Valhalla road or road to attack Neutral/Hostile clubs', () => {
+  it('auto-yields blocking buildings from weaker Ally (lower top-5 combined basePower) to stronger Ally ONLY along Valhalla road or road to attack Neutral/Hostile clubs', () => {
     const tiles = createDefaultMapTiles()
     const baseClubs = generateClubsPreset('balanced', 20261230, 15)
     const rules = createDefaultRules()
 
-    // Make Club A have strictly HIGHER top-10 combined basePower than Club B,
-    // even if Club B has slightly higher remaining-5 members!
+    // Make Club A have strictly HIGHER top-5 combined basePower than Club B,
+    // even though Club B has higher top-10 AND higher 15-member total basePower!
     const strongAllyId = baseClubs[0].id
     const weakAllyId = baseClubs[1].id
     const enemyClubId = baseClubs[2].id
@@ -2553,7 +2553,7 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
           ...c,
           members: c.members.map((m, idx) => ({
             ...m,
-            basePower: idx < 10 ? 50000 : 100, // top-10 = 500,000; total = 500,500
+            basePower: idx < 5 ? 50000 : 100, // top-5 = 250,000; top-10 = 250,500; total = 251,000
           })),
         }
       }
@@ -2562,7 +2562,7 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
           ...c,
           members: c.members.map((m, idx) => ({
             ...m,
-            basePower: idx < 10 ? 35000 : 34000, // top-10 = 350,000 (< 500,000), total = 520,000 (> 500,500)!
+            basePower: idx < 5 ? 40000 : 35000, // top-5 = 200,000 (< 250,000); top-10 = 375,000; total = 550,000!
           })),
         }
       }
@@ -2581,8 +2581,8 @@ describe('Stage 4 Map Fix, Diplomacy, Valhalla-First & Analytics', () => {
       },
     })
 
-    expect(engineA.clubs[strongAllyId].top10BasePower).toBe(500000)
-    expect(engineA.clubs[weakAllyId].top10BasePower).toBe(350000)
+    expect(engineA.clubs[strongAllyId].top5BasePower).toBe(250000)
+    expect(engineA.clubs[weakAllyId].top5BasePower).toBe(200000)
     expect(engineA.clubs[weakAllyId].totalBasePower).toBeGreaterThan(
       engineA.clubs[strongAllyId].totalBasePower,
     )
